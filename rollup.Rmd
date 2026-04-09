@@ -1,0 +1,605 @@
+---
+title: "Untitled"
+author: "EKeppel"
+date: "2025-11-20"
+output: word_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE,
+                      # cache = T,
+                      digits = 1)
+
+rm(list = ls(all = T))
+dir <- "C:/users/keppele/documents/cemore/analysis/ship_strike"
+
+source(file.path(dir, "R/1_load_data.R"))
+
+```
+
+#
+
+```{r loaddata, echo=FALSE}
+
+hr.bin.depth <- readRDS(file.path(dir, "data/processing", paste0("hr.bin.depth", ".rds"))) # 1842 (922 of just shallow) = 1 row per depid hr_bin & depth_bin
+astro.hrs <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("astro.hrs", ".rds"))) # 1058 x 13
+sum.depid <- readRDS(file.path(dir, "data/processing/", paste0("sum.depid", ".rds"))) # 1058 x 13
+
+sum.dep.data.hr.bins <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("sum.dep.data.hr.bins", ".rds"))) # 922
+hr.depth.mins.astro <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("sum.depth.bins.hrs.astro", ".rds"))) # 1820
+
+sum.depth.bins.hrs.depid <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("sum.depth.bins.hrs.depid", ".rds"))) # 40
+sum.depth.bins.hrs <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("sum.depth.bins.hrs", ".rds"))) # 1820 x 11
+sum.depth.bins.hrs.astro <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("sum.depth.bins.hrs.astro", ".rds"))) # 1820 x 26
+
+mean.min.depth.p.hr.p.astro.total <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("mean.min.depth.p.hr.p.astro.total", ".rds"))) # 4 x 45
+mean.min.depth.p.hr.p.astro.p.depid <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("mean.min.depth.p.hr.p.astro.p.depid", ".rds"))) # 95 x 41
+mean.min.depth.p.hr.p.astro <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("mean.min.depth.p.hr.p.astro", ".rds"))) # 4x37
+
+sum.depth.bins.hrs.astro <- readRDS(file.path(dir, "data/processing/before nov 13", paste0("sum.depth.bins.hrs.astro", ".rds"))) # 1820 x 26
+sum.depth.bins.hrs.astro %<>% filter(depth_bin == "shallow") %>% # %>% #921
+  arrange(depid, start_hr_bin) %>% 
+  mutate(crep30 = case_when(
+    astro.30min %in% c("dawn", "dusk") ~ "crep",
+    !astro.30min %in% c("dawn", "dusk") ~ astro.30min),
+    crep01 = case_when(
+      astro.01min %in% c("dawn", "dusk") ~ "crep",
+      !astro.01min %in% c("dawn", "dusk") ~ astro.01min),
+    hr_bin = paste(depid, hr_bin, sep = "_")) %>% 
+  left_join(sum.depid[c("depid", "loc")]) %>% 
+  filter(!is.na(loc))
+
+sum.depth.bins.hrs.astro$month_abb <- factor(sum.depth.bins.hrs.astro$month_abb, levels = month.abb) # %>% #921
+
+
+```
+
+# locations
+
+`r unique(sum.depth.bins.hrs.astro$loc)`
+
+```{r pressure, echo=FALSE}
+
+# unique(sum.depth.bins.hrs.astro$loc)
+
+# quick glimpse at # tags per daily period, month/season, and location/region
+sum.depth.bins.hrs.astro %>% group_by(astro.30min) %>% 
+  summarise(n.depids = length(unique(depid)),
+            n.hrs = sum(mins_hr_bin)/60) %>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(crep30) %>% 
+  summarise(n.depids = length(unique(depid)),
+            n.hrs = sum(mins_hr_bin)/60) %>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(night) %>% 
+  summarise(n.depids = length(unique(depid)),
+            n.hrs = sum(mins_hr_bin)/60) %>% flextable() %>% colformat_num(digits = 1)
+
+sum.depth.bins.hrs.astro %>% group_by(season) %>% 
+  summarise(n.depids = length(unique(depid)),
+            n.hrs = sum(mins_hr_bin)/60) %>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(month_abb) %>% 
+  summarise(n.depids = length(unique(depid)),
+            n.hrs = sum(mins_hr_bin)/60) %>% flextable() %>% colformat_num(digits = 1)
+
+sum.depth.bins.hrs.astro %>% group_by(loc) %>% 
+  summarise(n.depids = length(unique(depid)),
+            n.hrs = sum(mins_hr_bin)/60) %>% flextable() %>% colformat_num(digits = 1)
+
+```
+
+
+# Overall by astronomical period  (30 min and 1 min astro cutoff for crepuscular)
+
+- mean hourly time in shallow water (12 m and 20 m)
+<!-- - all hours of data equal amongst deployments despite deployment time -->
+
+```{r}
+astro30 <- sum.depth.bins.hrs.astro %>% 
+  mutate(astro = astro.30min,
+         astro.cutoff = "astro30") %>% 
+  group_by(astro.cutoff, astro) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = astro30,
+           aes(x = astro, y = mean.shallow.20m, colour = astro, fill = astro), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 30 minutes were within crepuscular time")
+# ggsave(paste0("plots/mins_depth_bins/astro.30.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+
+astro01 <- sum.depth.bins.hrs.astro %>%
+  mutate(astro = astro.01min,
+         astro.cutoff = "astro01") %>%
+  group_by(astro.cutoff, astro) %>%
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = astro01,
+           aes(x = astro, y = mean.shallow.20m, colour = astro, fill = astro), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 01 minutes were within crepuscular time")
+# ggsave(paste0("plots/mins_depth_bins/astro.01.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+astro <- bind_rows(astro30, astro01)
+write.csv(astro, paste0("summary tables/sum.mins.", "astro", ".csv"), row.names = F)
+
+```
+
+## Overall by crep
+
+```{r}
+
+crep30 <- sum.depth.bins.hrs.astro %>% 
+  mutate(crep = crep30,
+         crep.cutoff = "crep30") %>% 
+  group_by(crep.cutoff, crep) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = crep30,
+           aes(x = crep, y = mean.shallow.20m, colour = crep, fill = crep), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 30 minutes were within crepuscular time")
+# ggsave(paste0("plots/mins_depth_bins/crep.30.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+
+crep01 <- sum.depth.bins.hrs.astro %>%
+  mutate(crep = crep01,
+         crep.cutoff = "crep01") %>%
+  group_by(crep.cutoff, crep) %>%
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = crep01,
+           aes(x = crep, y = mean.shallow.20m, colour = crep, fill = crep), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 01 minutes were within crepuscular time")
+# ggsave(paste0("plots/mins_depth_bins/crep.01.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+crep <- bind_rows(crep30, crep01)
+write.csv(crep, paste0("summary tables/sum.mins.", "crep", ".csv"), row.names = F)
+
+```
+
+## Overall by night/day
+
+```{r}
+
+night <- sum.depth.bins.hrs.astro %>% 
+  group_by(night) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+ggplot() +
+  geom_col(data = night,
+           aes(x = night, y = mean.shallow.20m, colour = night, fill = night), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower")
+# ggsave(paste0("plots/mins_depth_bins/night.30.min.p.hr.20m", ".png"), height = 3, width = 3)
+write.csv(night, paste0("summary tables/sum.mins.", "night", ".csv"), row.names = F)
+```
+
+## Overall by location
+
+```{r}
+
+loc <- sum.depth.bins.hrs.astro %>% 
+  group_by(loc) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = loc,
+           aes(x = loc, y = mean.shallow.20m, colour = loc, fill = loc), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 30 minutes were within crepuscular time")
+# ggsave(paste0("plots/mins_depth_bins/loc.30.min.p.hr.20m", ".png"), height = 3, width = 3)
+write.csv(loc, paste0("summary tables/sum.mins.", "loc", ".csv"), row.names = F)
+
+```
+
+## Overall by season
+
+```{r}
+season <- sum.depth.bins.hrs.astro %>% 
+  group_by(season) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = season,
+           aes(x = season, y = mean.shallow.20m, colour = season, fill = season), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 30 minutes were within crepuscular time")
+# ggsave(paste0("plots/mins_depth_bins/season.30.min.p.hr.20m", ".png"), height = 3, width = 3)
+write.csv(season, paste0("summary tables/sum.mins.", "season", ".csv"), row.names = F)
+```
+
+## Overall by month
+
+```{r}
+
+month_abb <- sum.depth.bins.hrs.astro %>% 
+  group_by(month_abb) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = month_abb,
+           aes(x = month_abb, y = mean.shallow.20m, colour = month_abb, fill = month_abb), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 30 minutes were within crepuscular time")
+ggsave(paste0("plots/mins_depth_bins/month_abb.30.min.p.hr.20m", ".png"), height = 3, width = 3)
+write.csv(month_abb, paste0("summary tables/sum.mins.", "month_abb", ".csv"), row.names = F)
+```
+
+# And by location and other variables
+
+## by location and astro
+
+```{r}
+astro30.loc <- sum.depth.bins.hrs.astro %>%
+  mutate(astro = astro.30min,
+         astro.cutoff = "astro30") %>% 
+  group_by(astro.cutoff, astro, loc) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  ) %>% arrange(astro, loc)
+
+ggplot() +
+  geom_col(data = astro30.loc,
+           aes(x = loc, y = mean.shallow.20m, colour = astro, fill = astro), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 30 minutes were within crepuscular time")
+ggsave(paste0("plots/mins_depth_bins/astro30.loc.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+
+astro01.loc <- sum.depth.bins.hrs.astro %>%
+  mutate(astro = astro.01min,
+         astro.cutoff = "astro01") %>% 
+  group_by(astro.cutoff, astro, loc) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  ) %>% arrange(astro, loc)
+
+ggplot() +
+  geom_col(data = astro01.loc,
+           aes(x = loc, y = mean.shallow.20m, colour = astro, fill = astro), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 01 minutes were within crepuscular time")
+ggsave(paste0("plots/mins_depth_bins/astro01.loc.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+# distance travelled might impact amount of time in shallow water (ie. not spending as much time feeding at depth) 
+astro.loc <- bind_rows(astro30.loc, astro01.loc)
+write.csv(astro.loc, paste0("summary tables/sum.mins.", "astro.loc", ".csv"), row.names = F)
+```
+
+## by loc and crep
+
+```{r}
+crep30.loc <- sum.depth.bins.hrs.astro %>%
+  mutate(crep = crep30,
+         crep.cutoff = "crep30") %>% 
+  group_by(crep.cutoff, crep, loc) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  ) %>% arrange(crep, loc)
+
+ggplot() +
+  geom_col(data = crep30.loc,
+           aes(x = loc, y = mean.shallow.20m, colour = crep, fill = crep), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 30 minutes were within crepuscular time")
+# ggsave(paste0("plots/mins_depth_bins/crep30.loc.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+
+crep01.loc <- sum.depth.bins.hrs.astro %>%
+  mutate(crep = crep01,
+         crep.cutoff = "crep01") %>% 
+  group_by(crep.cutoff, crep, loc) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  ) %>% arrange(crep, loc)
+
+ggplot() +
+  geom_col(data = crep01.loc,
+           aes(x = loc, y = mean.shallow.20m, colour = crep, fill = crep), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 01 minutes were within crepuscular time")
+# ggsave(paste0("plots/mins_depth_bins/crep01.loc.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+# distance travelled might impact amount of time in shallow water (ie. not spending as much time feeding at depth) 
+crep.loc <- bind_rows(crep30.loc, crep01.loc)
+write.csv(crep.loc, paste0("summary tables/sum.mins.", "crep.loc", ".csv"), row.names = F)
+```
+
+## by loc and night
+
+```{r}
+loc.night <- sum.depth.bins.hrs.astro %>% 
+  group_by(loc, night) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = loc.night,
+           aes(x = loc, y = mean.shallow.20m, colour = night, fill = night), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 01 minutes were within crepuscular time")
+# ggsave(paste0("plots/mins_depth_bins/loc.night.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+write.csv(loc.night, paste0("summary tables/sum.mins.", "loc.night", ".csv"), row.names = F)
+
+```
+
+## by loc and season
+
+```{r}
+loc.season <- sum.depth.bins.hrs.astro %>% 
+  group_by(loc, season) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = loc.season,
+           aes(x = loc, y = mean.shallow.20m, colour = season, fill = season), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower")
+# ggsave(paste0("plots/mins_depth_bins/loc.season.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+ggplot() +
+  geom_col(data = loc.season,
+           aes(x = season, y = mean.shallow.20m, colour = loc, fill = loc), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower")
+# ggsave(paste0("plots/mins_depth_bins/season.loc.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+write.csv(loc.season, paste0("summary tables/sum.mins.", "loc.season", ".csv"), row.names = F)
+```
+
+## by loc and month_abb
+
+```{r}
+loc.month_abb <- sum.depth.bins.hrs.astro %>% 
+  group_by(loc, month_abb) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = loc.month_abb,
+           aes(x = loc, y = mean.shallow.20m, colour = month_abb, fill = month_abb), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower")
+ggsave(paste0("plots/mins_depth_bins/loc.month_abb.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+ggplot() +
+  geom_col(data = loc.month_abb,
+           aes(x = month_abb, y = mean.shallow.20m, colour = loc, fill = loc), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower")
+ggsave(paste0("plots/mins_depth_bins/month_abb.loc.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+write.csv(loc.month_abb, paste0("summary tables/sum.mins.", "loc.month_abb", ".csv"), row.names = F)
+```
+
+# And by season and astro
+
+```{r}
+season.astro30 <- sum.depth.bins.hrs.astro %>% 
+  mutate(astro = astro.30min,
+         astro.cutoff = "astro30") %>% 
+  group_by(astro.cutoff, astro, season) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = season.astro30,
+           aes(x = season, y = mean.shallow.20m, colour = astro, fill = astro), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 01 minutes were within crepuscular time")
+ggsave(paste0("plots/mins_depth_bins/astro30.season.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+season.astro01 <- sum.depth.bins.hrs.astro %>%
+  mutate(astro = astro.01min,
+         astro.cutoff = "astro01") %>% 
+  group_by(astro.cutoff, astro, season) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+ggplot() +
+  geom_col(data = season.astro01,
+           aes(x = season, y = mean.shallow.20m, colour = astro, fill = astro), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 01 minutes were within crepuscular time")
+ggsave(paste0("plots/mins_depth_bins/astro01.season.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+season.astro <- bind_rows(season.astro30, season.astro01)
+write.csv(season.astro, paste0("summary tables/sum.mins.", "astroseason.astro.loc", ".csv"), row.names = F)
+```
+
+# And by night and astro
+
+```{r}
+night.astro30 <- sum.depth.bins.hrs.astro %>% 
+  mutate(astro = astro.30min,
+         astro.cutoff = "astro30") %>% 
+  group_by(astro.cutoff, astro, night) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+
+ggplot() +
+  geom_col(data = night.astro30,
+           aes(x = night, y = mean.shallow.20m, colour = astro, fill = astro), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 01 minutes were within crepuscular time")
+ggsave(paste0("plots/mins_depth_bins/astro30.night.min.p.hr.20m", ".png"), height = 3, width = 3)
+
+night.astro01 <- sum.depth.bins.hrs.astro %>%
+  mutate(astro = astro.01min,
+         astro.cutoff = "astro01") %>% 
+  group_by(astro.cutoff, astro, night) %>% 
+  summarise(mean.shallow.12m = mean(mins_p_hour_12m, na.rm = T),
+            sd.shallow.12m = sd(mins_p_hour_12m, na.rm = T),
+            prop.shallow.12m = mean(mins_p_hour_12m/mins_hr_bin, na.rm = T),
+            mean.shallow.20m = mean(mins_p_hour_20m, na.rm = T),
+            sd.shallow.20m = sd(mins_p_hour_20m, na.rm = T),
+            prop.shallow.20m = mean(mins_p_hour_20m/mins_hr_bin, na.rm = T),
+            minutes = sum(mins_hr_bin), sum(mins_p_hour_12m),
+  )
+ggplot() +
+  geom_col(data = night.astro01,
+           aes(x = night, y = mean.shallow.20m, colour = astro, fill = astro), position = "dodge") +
+  theme(axis.text.x = element_text(angle = 45)) +
+  ggtitle("Mean hourly minutes 20 m or shallower", sub = "Hour bins were designated as crepuscular if > 01 minutes were within crepuscular time")
+ggsave(paste0("plots/mins_depth_bins/astro01.night.min.p.hr.20m", ".png"), height = 3, width = 3)
+night.astro <- bind_rows(night.astro30, night.astro01)
+write.csv(night.astro, paste0("summary tables/sum.mins.", "astronight.astro.loc", ".csv"), row.names = F)
+
+################################################################################
+
+
+```
+
+
+```{r}
+
+# save(list = ls(all.names = TRUE), file = "data/for.rollup.RData", envir = .GlobalEnv)
+
+
+################################################################################
+# look at just time per month/season
+sum.depth.bins.hrs.astro %>% group_by(season) %>% 
+  summarise(sum(mins_hr_bin)) %>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(month_abb) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+
+sum.depth.bins.hrs.astro %>% group_by(loc) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+
+sum.depth.bins.hrs.astro %>% group_by(night) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(astro.30min) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(astro.01min) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(crep30) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(crep01) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+
+sum.depth.bins.hrs.astro %>% group_by(season, night) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(month_abb, night) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(season, loc) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+sum.depth.bins.hrs.astro %>% group_by(month_abb, loc) %>% 
+  summarise(sum(mins_hr_bin))%>% flextable() %>% colformat_num(digits = 1)
+
+```

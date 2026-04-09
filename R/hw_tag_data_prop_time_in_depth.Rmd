@@ -1,0 +1,60 @@
+---
+title: "Tag hw proportion of time in depth"
+author: "EKeppel"
+date: "2025-12-19"
+output: pdf_document
+---
+Created `r Sys.Date()`
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE,
+                      cache = T,
+                      digits = 1)
+
+# rm(list = ls(all = T))
+dir <- "C:/users/keppele/documents/cemore/analysis/ship_strike"
+
+source(file.path(dir, "R/1_load_data.R"))
+
+```
+
+
+
+Total number of tags: `r unique(locDataset$depid) %>% length()`
+Total number of tags: `r unique(locDataset[which(locDataset$area == "salishsea"),]$depid) %>% length()`
+
+
+```{r ntags, echo=FALSE}
+locDataset %>% group_by(depid, area) %>% summarise(n()) %>% print(n="all")
+locDataset %>%
+  # filter(area == "salishsea") %>%
+  group_by(Area = area, Month = month_abb, Year = year) %>% summarise("# tags" = n_distinct(depid)) %>% print(n="all") %>% 
+  flextable() %>% align(align = "left")
+
+
+```
+
+## Locations
+p %<>% filter(!depid == "Mn220722-TDR20")
+
+
+```{r pressure, echo=FALSE}
+p <- locDatasetLines.sf %>% filter(area == "salishsea")
+distinct_cols <- RColorBrewer::brewer.pal(n=10, name = "Paired")[2:9]
+ggplot(data=p)+
+  geom_sf(data = coast.lr) +
+  # xlab("Longitude") + 
+  # ylab("Latitude") + 
+  geom_sf(aes(colour = Year), linewidth=1.25) +
+  scale_colour_manual(values = distinct_cols) +
+  theme(
+    panel.grid.major = element_line(color = gray(.8), linetype = "dashed", linewidth = 0.5),
+        panel.background = element_rect(fill = "aliceblue"),
+        legend.position = "bottom",
+    axis.text = element_blank(),
+    axis.ticks = element_blank()) +
+  total_ext +
+  facet_wrap(Month~Year)
+
+```
+

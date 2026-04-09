@@ -1,0 +1,2734 @@
+---
+title: "tag_group_scenarios_1"
+author: "EKeppel"
+date: "2026-01-22"
+output: word_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = F, cache = T, message = F, warning = F)
+rm(list = ls(all = T))
+dir <- "C:/users/keppele/documents/cemore/analysis/ship_strike"
+# source(file.path(dir, "R/0_Setup.R"))
+source(file.path(dir, "R/1_load_data.R"))
+
+set_flextable_defaults(split = FALSE, keep_with_next = TRUE)
+# ss.big <- readRDS(file.path(dir, "data/processing", paste0("ss.big.Region", ".rds")))
+save = T
+```
+
+<!-- last worked on Feb 2 -->
+ 
+# Notes on processing
+This was quite an iterative process. Being new to tag data, working through each step sometimes elucidated an issue with the data that required fixing at an earlier stage. If an issue was found in data from one tag, the other tags were checked for similar issues.
+
+1. Location data were plotted and explored for area/time coverage
+2. 1 Hz tag deployment data (dep data) were explored and the location data were joined to the astronomical version of the dep data
+
+*** Tag Mn20220722-TDR20 had duplicate timestamps. Lisa was investigating this with James in November. Excluded temporarily ***
+
+3. Crepuscular periods showed some inconsistencies. Upon exploration, it was found that the astronomical assignment during processing hadn't been able to assign crep for all data rows.
+- Some tags (ie. Mn200905-TDR21) had some very large gaps in location data which caused issues in assigning crepuscular period. With no lat/long, cannot assign astronomical period
+- Idea to interpolate between location pts, but was asked to do something quicker so ..
+- Data were reprocessed (joining deployment data with location data) to fill in the lat/lon with the nearest values in time to get the closest lat/lon and then assign crepuscular period.
+
+4. When exploring regional differences, two tags crossed otherwise clear boundaries between areas where tagged whales spent time while tagged. These were originally considered separately from the other tags/regions. They were later cut to segments within the established regions.
+- The missing lat/lon data became more of an issue here; with up to 8 Hrs missing lat/lon values (or just having repeated lat/lons from the nearest location data point in time), the tag data couldn't be assinged to regions. 
+- Coordinates were therefore interpolated between location points for the deployment data.
+- Several tags still had many lat/lons missing. This was due to tag data recording starting once the tag is underwater and not able to get a satellite hit. Lat/lon for these was filled with nearest lat/lon data in time (ie. the first hit)
+- Crepuscular periods were recalculated and regions assigned. 
+- 5 hour_bins crossed boundaries and were assigned to the region they had greater time in.
+
+5. Data were split up into hour-long bins (cut on the hour). Not all bins were in fact an hour long, so segments for each hour bin for each deployment were cut and time in each bin was calculated so later calculations of proportion of time could be calculated accurately.
+
+6. Deployment data were cut into segments of continuous time in waters shallower than 20 m and 12 m, time in each segment calculated, and summed within each hour bin for each deployment.
+
+
+7. Proportions of time were calculated for each deployment/hour bin/depth category.
+
+8. Some issues due to small hour bins complicated the summarisation if they only included time in either shallow or not shallow water - these issues were fixed with assigning rows with 0 min in those bins.
+
+9. To group hourly time in shallow depths by astronomical period, crep had to be assigned to hr bins. Many hour bins crossed the cutoff between astronomical periods. A few different ways of assigning crep were explored: assign dusk/dawn if at least some amount of time was in dusk/dawn else in the other of night/day, with 1, 5, 15 and 30 minutes chosen to explore. We decided on the 30 minute cutoff (~50%). 
+
+10. Hourly binned data were summarised by regions/months/astro period and combinations of these factors to examine sample sizes and look for general patterns and ways of grouping tags.
+
+*** no months, just jdf, and day/night, crep rolling into night doesn't end up 
+influencing overall mean or mean of means much at all, yay :)
+*** Added methods Jan 26, 2026 w CM
+- cut out any hr_bins with less than 30 min
+- try less than 15 min to check 
+
+*** TO DO
+- east west division Lon
+scenarios for splitting data:
+(for comparison)
+
+regions
+grouped regions
+crep only
+night only 
+just month
+grouped months
+
+2 regions and month
+2 regions and crep
+2 regions and night
+pooled months by day night
+pooled months by crep
+
+mean of means vs. weighted means + plus
+
+\newpage
+
+## Coverage Plots
+
+```{r coverage, echo=FALSE}
+ss.sf <- readRDS(file.path(dir, "data/processing", paste0("ss.sf", ".rds"))) #%>%
+# mutate(Month = Month)%>% mutate(Year = as.factor(Year))
+
+comp.plots <- paste0("scenarios/plots/comp.20.factors/")
+
+g <- ggplot(data=ss.sf)+
+  geom_sf(data = coast.lr.crop) +
+  theme(panel.grid.major = element_line(color = gray(.5), linetype = "dashed", linewidth = 0.75),
+        panel.background = element_rect(fill = "aliceblue"),
+        legend.position = "bottom",
+        axis.text.y = element_text(angle = 90, )) +
+  scale_x_continuous(breaks = seq(-126, -122, by = 1)) +
+  scale_y_continuous(breaks = seq(48.2, 49.4, by = 0.4)) +
+  annotate("text", x = 1120000, y = 440000, label = paste(nrow(ss.sf), " tag Hrs")) +
+  labs(x=NULL, y = NULL)
+# axis.text=element_blank(),
+
+
+g + geom_sf(aes(colour = loc.short)) + coord.tag.ext
+if(save) ggsave( file.path(dir, comp.plots, paste0("tag data locations_col_region", ".png")), width = 10, height = 7.5)
+```
+
+Looking at all tag location data showed groupings of tracks in different regions:
+
+- Beyond Swiftsure Bank (west)
+- Swiftsure Bank area
+- Western Juan de Fuca Strait
+- Eastern Juan de Fuca Strait
+
+Tag deployments were assigned to these regions to explore for patterns in time in shallow depths. However, two tracks crossed regions. One went beyond swiftsure, and one went from swiftsure to w jdf and to e jdf. They were explored first as their own group and then their tracks were split into the other groupings based on the Longitude limits of those regions. 
+
+```{r all-by-splitlon}
+g + geom_sf(aes(colour = Region)) +
+  coord.tag.ext
+if(save) ggsave( file.path(dir,  comp.plots, paste0("tag loc facet mon col reg", ".png")), width = 10, height = 7.5)
+
+```
+
+
+```{r mon-by-locnew}
+
+g + geom_sf(aes(colour = RegGrp3)) +
+  facet_wrap(.~Month, ncol = 1) +
+  coord.tag.ext
+if(save) ggsave( file.path(dir, comp.plots, paste0("tag loc facet mon col 3 reg", ".png")), width = 10, height = 7.5)
+
+```
+
+
+```{r}
+g + geom_sf(aes(colour = RegGrp2)) +
+  facet_wrap(.~Month, ncol = 1) +
+  coord.tag.ext
+if(save) ggsave( file.path(dir, comp.plots, paste0("tag loc facet mon col 2 reg", ".png")), width = 10, height = 7.5)
+#######
+
+# WAS TRYING TO ADD Depid COUNTS TO LEGEND LABEL, BUT NOT IMP...
+# g <- ggplot(data=p)+
+#   geom_sf(data = coast) +
+#   theme(panel.grid.major = element_line(color = gray(.5), linetype = "dashed", linewidth = 0.5), 
+#         panel.background = element_rect(fill = "aliceblue"),
+#         legend.position = "right") +
+#   annotate("text", x = 1210000, y = 440000, label = paste(nrow(p), " tags")) +
+#   labs(x=NULL, y = NULL)
+# 
+# 
+# month_label <- p %>%
+#   group_by(Month) %>%
+#   summarise(unique_n = n_distinct(Depid), .groups = "drop")
+# 
+# legend_labels <- paste0(month_label$Month, " (n=", month_label$unique_n, ")")
+# names(legend_labels) <- month_label$Month
+# 
+# # Plot with custom legend labels
+# ggplot(df, aes(x = id, y = group, color = group)) +
+#   geom_point(size = 3) +
+#   scale_color_discrete(name = "Group",
+#                        labels = legend_labels) +
+#   theme_minimal()
+# 
+# 
+# g + geom_sf(aes(colour = Month), linewidth=1) + coord.tag.ext +
+#   labs()
+#   theme(legend.title = element_text(month_label))
+# if(save) ggsave( paste0("plots/scenarios/locationstag data locations_col_Month.png"), width = 7.5, height = 7.5)
+
+
+# year_label <- p %>%
+#   group_by(Year) %>%
+#   summarise(unique_n = n_distinct(Depid), .groups = "drop")
+# g + geom_sf(aes(colour = Year), linewidth=1.25) + coord.tag.ext
+# if(save) ggsave( paste0("plots/scenarios/locationstag data locations_col_Year.png"), width = 7.5, height = 7.5)
+```  
+\newpage
+
+# Deployments
+
+## Overall
+
+
+```{r data}
+Depid.sum <- ss.big %>% 
+  filter(mins_hr_bin > 30) %>% 
+  dplyr::select(Depid, Month, Crep, Night, Region, RegGrp3, RegGrp2, hr_bin, MonGrp4, MonGrp3, MonGrp2, hr_bin)
+# summarise(tags = n_distinct(Depid), Hrs = n_distinct(hr_bin)) %>% 
+# mutate(
+#   MonGrp4 = factor(case_when(
+#     !Month %in% c("Sep", "Oct") ~ Month,
+#     Month %in% c("Sep", "Oct") ~ "Sep/Oct"),
+#     levels = c("Jun", "Jul", "Aug", "Sep/Oct")),
+#   MonGrp3 = factor(case_when(
+#     Month %in% c("Jun", "Jul") ~ "Jun/Jul",
+#     Month %in% c("Sep", "Oct") ~ "Sep/Oct",
+#     Month == "Aug" ~ "Aug"),
+#     levels = c("Jun/Jul", "Aug", "Sep/Oct")),
+#   MonGrp2 = factor(case_when(
+#     Month %in% c("Jul", "Aug") ~ "Jul/Aug",
+#     Month %in% c("Jun", "Sep", "Oct") ~ "Jun/Sep/Oct"),
+#     levels = c("Jul/Aug", "Jun/Sep/Oct")))
+# 
+# ss <- ss.big %>% # 897
+#   dplyr::select(area, region, Depid, loc.short, depid.short, loc.depid,  # 887 x 20 :D
+#                 year, month, Month, #MonGrp3, MonGrp2,,
+#                 date, hr_bin, mins_hr_bin,
+#                 Crep, night,
+#                 Region, loc.split, RegGrp3, RegGrp2,
+#                 prop_in_depth12_in_hr_bin, prop_in_depth20_in_hr_bin) %>%
+#   distinct() %>% 
+#   mutate(
+#     MonGrp4 = factor(case_when(
+#       !Month %in% c("Sep", "Oct") ~ Month,
+#       Month %in% c("Sep", "Oct") ~ "Sep/Oct"),
+#       levels = c("Jun", "Jul", "Aug", "Sep/Oct")),
+#     MonGrp3 = factor(case_when(
+#       Month %in% c("Jun", "Jul") ~ "Jun/Jul",
+#       Month %in% c("Sep", "Oct") ~ "Sep/Oct",
+#       Month == "Aug" ~ "Aug"),
+#       levels = c("Jun/Jul", "Aug", "Sep/Oct")),
+#     MonGrp2 = factor(case_when(
+#       Month == "Aug" ~ "Aug",
+#       !Month == "Aug" ~ "Jun/Jul/Sep/Oct"),
+#       levels = c("Aug", "Jun/Jul/Sep/Oct")),
+#       Depid = Depid, 
+#       Region   = factor(Region, levels = c("west", "sw", "wjdf", "ejdf")), 
+#       RegGrp3 = factor(RegGrp3, levels = c("west", "sw", "jdf")), 
+#       RegGrp2 = factor(RegGrp2, levels = c("sw_w", "jdf")), 
+#       Month = Month, Crep, Night = night)
+
+```
+
+### Plot heatmap of sample size of Depids and hr bins within each potential factor combo
+
+```{r sample-sizes}
+
+# Count all unique combinations of factors
+counts_df <- ss %>% 
+  dplyr::select(Depid, Region, Month, Crep) %>% 
+  add_count(Region, Month, Crep, name = "hr_bins", .drop = T) %>%
+  distinct() %>% 
+  count(Region, Month, Crep, hr_bins, name = "deps", .drop = T) %>%
+  arrange(desc(Month), Region)
+
+# Plot as a coloured grid (heatmap) WITH COUNTS
+# facet by Crep 
+ggplot(counts_df, aes(x = Region, y = Month, fill = factor(deps))) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = deps), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_d(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(counts_df$Month))) +
+  labs(title = "Counts of TAGS", subtitle = "with Unique Factor Combinations",
+       x = "Region",
+       y = "Month",
+       fill = "# tags") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_cnts_col", ".png")), width = 10, height = 7.5)
+
+ggplot(counts_df, aes(x = Region, y = Month, fill = factor(hr_bins))) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = hr_bins), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_d(
+    direction = -1, option = "G", begin = 0.4, end = 1, guide=guide_legend(nrow=3)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(counts_df$Month))) +
+  labs(title = "Counts of HR_BINS", subtitle = "with Unique Factor Combinations",
+       x = "Region",
+       y = "Month",
+       fill = "# hr_bins") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_hrbin_cnts_col", ".png")), width = 10, height = 7.5)
+
+```
+
+
+<!-- ### Plot counts of combined factors -->
+
+<!-- ```{r} -->
+<!-- # Create a label that includes Crep and dep count -->
+<!-- counts_df_label <- counts_df %>% -->
+<!--   arrange(Region, Month, Crep) %>%  -->
+<!--   group_by(Region, Month) %>% -->
+<!--   summarise(Label = paste0(Crep, ":", deps, collapse = "\n"), -->
+<!--             .groups = "drop") -->
+<!-- counts_df_label$Month %<>% droplevels() -->
+
+<!-- # Plot grid with text labels -->
+<!-- ggplot(counts_df_label, aes(x = Region, y = Month)) + -->
+<!--   geom_tile(fill = "white", color = "black") +  # white background, black borders -->
+<!--   geom_text(aes(label = Label), size = 4) +     # counts as text -->
+<!--   labs(title = "Counts of TAGS", "with Unique Factor Combinations", -->
+<!--        x = "Region", -->
+<!--        y = "Month") + -->
+<!--   scale_y_discrete(limits = rev(levels(counts_df_label$Month))) + -->
+<!--   theme_minimal(base_size = 14) + -->
+<!--   theme( -->
+<!--     panel.grid = element_blank(), -->
+<!--     axis.text.x = element_text(angle = 45, hjust = 1)) -->
+<!-- if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_cnts", ".png")), width = 10, height = 7.5) -->
+
+<!-- # Create a label that includes Crep and count -->
+<!-- counts_df_label <- counts_df %>% -->
+<!--   arrange(Region, Month, Crep) %>%  -->
+<!--   group_by(Region, Month) %>% -->
+<!--   summarise(Label = paste0(Crep, ":", hr_bins, collapse = "\n"), -->
+<!--             .groups = "drop") -->
+<!-- counts_df_label$Month %<>% droplevels() -->
+
+<!-- # Plot grid with text labels -->
+<!-- ggplot(counts_df_label, aes(x = Region, y = Month)) + -->
+<!--   geom_tile(fill = "white", color = "black") +  # white background, black borders -->
+<!--   geom_text(aes(label = Label), size = 4) +     # counts as text -->
+<!--   labs(title = "Counts of HR_BINS", "with Unique Factor Combinations", -->
+<!--        x = "Region", -->
+<!--        y = "Month") + -->
+<!--   scale_y_discrete(limits = rev(levels(counts_df_label$Month))) + -->
+<!--   theme_minimal(base_size = 14) + -->
+<!--   theme(panel.grid = element_blank(), -->
+<!--         axis.text.x = element_text(angle = 45, hjust = 1)) -->
+<!-- if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_hrbin_cnts", ".png")), width = 10, height = 7.5) -->
+
+<!-- ``` -->
+
+
+### Plot heatmap of mean prop of time
+
+```{r comp-means}
+sum <- ss %>% group_by(Region, Month, Crep) %>% 
+  mutate(overall_mean = mean(prop_in_depth20_in_hr_bin)) %>% 
+  group_by(Region, Month, Crep, Depid, overall_mean) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin)) %>% 
+  group_by(Region, Month, Crep, overall_mean) %>% 
+  summarise(mean_of_means = mean(mean_by_Depid)) %>% 
+  mutate(across(where(is.numeric), round))
+
+ggplot(sum, aes(x = Region, y = Month, fill = overall_mean)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = overall_mean), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(sum$Month))) +
+  labs(title = "Overall mean proportion", subtitle = "for all hr bins across all tags",
+       x = "Region",
+       y = "Month",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_prop", ".png")), width = 10, height = 7.5)
+
+ggplot(sum, aes(x = Region, y = Month, fill = mean_of_means)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = mean_of_means), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(sum$Month))) +
+  labs(title = "Mean of means", subtitle = "(mean of the mean proportions by Depid)",
+       x = "Region",
+       y = "Month",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_hrbin_prop", ".png")), width = 10, height = 7.5)
+
+###############################################
+```
+
+### Flip coordinates to match with boxplots
+
+```{r flip}
+ggplot(sum, aes(x = Month, y = Region, fill = overall_mean)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = overall_mean), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep, ncol = 1) +
+  scale_y_discrete(limits = rev(levels(sum$Region))) +
+  labs(#title = "Overall mean proportion", "for all hr bins across all tags",
+    x = NULL,#"Month",
+    y = "Region",
+    fill = "overall mean prop time in <20m") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_prop.flip", ".png")), width = 10, height = 7.5)
+
+ggplot(sum, aes(x = Month, y = Region, fill = mean_of_means)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = mean_of_means), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep, ncol = 1) +
+  scale_y_discrete(limits = rev(levels(sum$Region))) +
+  labs(#title = "Mean of means", "(mean of the mean proportions by Depid)",
+    x =NULL,# "Month",
+    y = "Region",
+    fill = "mean of Depid mean prop time in <20m") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_hrbin_prop.flip", ".png")), width = 10, height = 7.5)
+
+```
+
+
+Looking at overall mean across hr bins across all tags for month vs. crep vs. reg
+- only one tag in june (sw)
+- only one tag in july (ejdf)
+- only one tag in oct (wjdf)
+
+how can we combine months? look at day first
+- jul and aug similar in ejdf, no other region combos to compare (no day or night)
+- sep more than double that of either jul or aug in ejdf
+
+June Sw
+- sw jun similar to sw sep in all creps
+- sw jun and sep similar to aug except almost 30% less at night in aug
+*** could combine jun sw with sep sw
+
+wjdf sep oct 
+ejdf jul aug
+
+so keep jdf regions sep, combine aug jul and sep oct
+west at night in aug most similar to wjdf/sw in sep
+
+Jul edjf
+- jul and aug similar for day in ejdf, no night in jul and no crep or night in aug in edjf
+
+- aug and sep in ejdf sep almost double 
+
+Regions
+- West has much higher prop in crep and night than anywhere else, except ejdf in sep/oct, 
+
+*** could combine jul ejdf with aug ejdf - sep ejdf must stay separate - 79-99% time in shallow
+*** combine oct with sep
+
+### Re-Plot heatmap of mean prop w combined months and regions
+
+```{r}
+
+##################################################
+# reduce months
+##################################################
+# Count all unique combinations of factors
+counts_df.grp <- ss %>% 
+  dplyr::select(Depid, Region, RegGrp2, MonGrp3, Crep) %>% 
+  add_count(RegGrp2, MonGrp3, Crep, name = "hr_bins", .drop = T) %>%
+  distinct() %>% 
+  count(RegGrp2, MonGrp3, Crep, hr_bins, name = "deps", .drop = T) %>%
+  arrange(desc(MonGrp3), RegGrp2)
+
+
+# Plot as a coloured grid (heatmap) WITH COUNTS
+# facet by Crep 
+ggplot(counts_df.grp, aes(x = RegGrp2, y = MonGrp3, fill = factor(deps))) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = deps), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_d(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(counts_df.grp$MonGrp3))) +
+  labs(title = "Counts of TAGS", subtitle = "with Unique Factor Combinations",
+       x = "RegGrp2",
+       y = "MonGrp3",
+       fill = "# tags") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_cnts_col_mon_grp_reg_grp", ".png")), width = 10, height = 7.5)
+
+ggplot(counts_df.grp, aes(x = RegGrp2, y = MonGrp3, fill = factor(hr_bins))) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = hr_bins), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_d(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=2)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(counts_df.grp$MonGrp3))) +
+  labs(title = "Counts of HR_BINS", subtitle = "with Unique Factor Combinations",
+       x = "RegGrp2",
+       y = "MonGrp3",
+       fill = "# hr_bins") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_hrbin_cnts_col_mon_grp_reg_grp", ".png")), width = 10, height = 7.5)
+
+####
+# proportions
+####
+sum.grp <- ss %>% 
+  dplyr::select(Depid, Region, RegGrp2, MonGrp3, Crep,
+                prop_in_depth20_in_hr_bin) %>% 
+  group_by(RegGrp2, MonGrp3, Crep) %>% 
+  mutate(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+         overall_sd = sd(prop_in_depth20_in_hr_bin)) %>% 
+  group_by(RegGrp2, MonGrp3, Crep, Depid, overall_mean) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  group_by(RegGrp2, MonGrp3, Crep, overall_mean) %>% 
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid)) %>% 
+  mutate(across(where(is.numeric), round))
+write.csv(sum.grp, file.path(dir, "comp.mean.methods.csv"), row.names = F)
+
+ggplot(sum.grp, aes(x = RegGrp2, y = MonGrp3, fill = overall_mean)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = overall_mean), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(sum.grp$MonGrp3))) +
+  labs(title = "Overall mean proportion",subtitle =  "for all hr bins across all tags",
+       x = "RegGrp2",
+       y = "MonGrp3",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_prop_col_mon_grp_reg_grp", ".png")), width = 10, height = 7.5)
+
+ggplot(sum.grp, aes(x = RegGrp2, y = MonGrp3, fill = mean_of_means)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = mean_of_means), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(sum.grp$MonGrp3))) +
+  labs(title = "Mean of means", subtitle = "(mean of the mean proportions by Depid)",
+       x = "RegGrp2",
+       y = "MonGrp3",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_hrbin_prop_col_mon_grp_reg_grp", ".png")), width = 10, height = 7.5)
+
+```
+
+### Plot with Depid-days instead of Depids as replicates
+
+```{r}
+
+counts_df.grp.dep.day <- ss %>% 
+  mutate(dep.day = paste0(depid.short, as.character(date))) %>% 
+  dplyr::select(Region, dep.day, RegGrp2, MonGrp3, Crep) %>% 
+  add_count(RegGrp2, MonGrp3, Crep, name = "hr_bins", .drop = T) %>%
+  distinct() %>% 
+  # count(RegGrp2, MonGrp3, Crep, hr_bins, name = "deps", .drop = T) %>%
+  count(RegGrp2, MonGrp3, Crep, hr_bins, name = "dep.days", .drop = T) %>%
+  arrange(desc(MonGrp3), RegGrp2)
+
+# Plot as a coloured grid (heatmap) WITH COUNTS
+# facet by Crep 
+ggplot(counts_df.grp.dep.day, aes(x = RegGrp2, y = MonGrp3, fill = factor(dep.days))) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = dep.days), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_d(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(counts_df.grp.dep.day$MonGrp3))) +
+  labs(title = "Counts of TAGS", subtitle = "with Unique Factor Combinations",
+       x = "RegGrp2",
+       y = "MonGrp3",
+       fill = "# tags") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_cnts_col_mon_grp_reg_grp.dep.day", ".png")), width = 10, height = 7.5)
+
+ggplot(counts_df.grp.dep.day, aes(x = RegGrp2, y = MonGrp3, fill = factor(hr_bins))) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = hr_bins), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_d(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=2)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(counts_df.grp.dep.day$MonGrp3))) +
+  labs(title = "Counts of HR_BINS", subtitle = "with Unique Factor Combinations",
+       x = "RegGrp2",
+       y = "MonGrp3",
+       fill = "# hr_bins") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_hrbin_cnts_col_mon_grp_reg_grp.dep.day", ".png")), width = 10, height = 7.5)
+########################
+sum.grp.Depid.day <- ss %>% 
+  mutate(dep.day = paste0(depid.short, as.character(date))) %>% 
+  dplyr::select(Depid, dep.day, Region, RegGrp2, MonGrp3, Crep,
+                prop_in_depth20_in_hr_bin) %>% 
+  group_by(RegGrp2, MonGrp3, Crep) %>% 
+  mutate(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+         overall_sd = sd(prop_in_depth20_in_hr_bin)) %>% 
+  group_by(RegGrp2, MonGrp3, Crep, dep.day, overall_mean) %>% 
+  summarise(mean_by_Depid.day = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid.day = sd(prop_in_depth20_in_hr_bin)) %>% 
+  group_by(RegGrp2, MonGrp3, Crep, overall_mean) %>% 
+  summarise(mean_of_means = mean(dep.day),
+            sd_of_mean_by_Depids = sd(dep.day)) %>% 
+  mutate(across(where(is.numeric), round))
+write.csv(sum.grp.Depid.day, file.path(dir, "comp.mean.methods.Depid.day.csv"), row.names = F)
+
+
+ggplot(sum.grp.Depid.day, aes(x = RegGrp2, y = MonGrp3, fill = overall_mean)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = overall_mean), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(sum.grp$MonGrp3))) +
+  labs(title = "Overall mean proportion", subtitle = "for all hr bins across all tags",
+       x = "RegGrp2",
+       y = "MonGrp3",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_prop_col_mon_grp_reg_grp.Depid.day", ".png")), width = 10, height = 7.5)
+
+ggplot(sum.grp.Depid.day, aes(x = RegGrp2, y = MonGrp3, fill = mean_of_means)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = mean_of_means), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Crep) +
+  scale_y_discrete(limits = rev(levels(sum.grp.Depid.day$MonGrp3))) +
+  labs(title = "Mean of means", subtitle = "(mean of the mean proportions by Depid)",
+       x = "RegGrp2",
+       y = "MonGrp3",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_hrbin_prop_col_mon_grp_reg_grp.Depid.day", ".png")), width = 10, height = 7.5)
+
+```
+Day:
+only one in west (aug)
+only one in ejdf in sep oct
+
+Night:
+only one in ejdf night
+only one in sw night and crep in each of jul/aug and sep/oct
+
+The one in sw in each of jul/aug and sep/oct - wjdf in sep/oct is almost half of sw in sep/oct, can't combine wdj and sw. too much difference bw jul/aug and sep/oct to combine
+
+Can't find anywhere to combine west - too high prop in night - opposite trend to everywhere else
+Don't know where to combine ejdf sep oct - day has more than double time in surface than wjdf in sep/oct or jul/aug ejdf - just adds to variability?
+
+*** look at boxplots to compare
+
+# Boxplots of prop by Depid (plots mean of all hr_bins in plotted groups)
+
+```{r}
+
+tx <- aggregate(cbind(Depid, hr_bin)~loc.depid, ss, n_distinct)
+
+ss %>%
+  ggplot() +
+  geom_boxplot(aes(x = fct_reorder(.f=loc.depid, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE),
+                   y = prop_in_depth20_in_hr_bin, fill = Region)) +
+  geom_text(data = tx, colour = "red",
+            aes(x = loc.depid, y=-2,label = hr_bin, size = 0.05, size.unit = "mm"))+
+  theme(axis.text = element_text(angle = 45, hjust = 1), legend.position = "bottom") +
+  labs(x = "Depid")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.reg", ".png")), height = 9, width = 12)
+
+ss %>% 
+  ggplot() +
+  geom_boxplot(aes(x = fct_reorder(.f=loc.depid, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE), 
+                   y = prop_in_depth20_in_hr_bin, fill = RegGrp2)) +
+  geom_text(data = tx, aes(x = loc.depid, y=-2,label = hr_bin), colour = "red")+
+  theme(axis.text = element_text(angle = 45, hjust = 1), legend.position = "bottom") +
+  labs(x = "Depid")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.reg2", ".png")), height = 9, width = 12)
+
+ss %>% 
+  ggplot() +
+  geom_boxplot(aes(x = fct_reorder(.f=loc.depid, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE), 
+                   y = prop_in_depth20_in_hr_bin, fill = Month)) +
+  geom_text(data = tx, aes(x = loc.depid, y=-2,label = hr_bin), colour = "red")+
+  theme(axis.text = element_text(angle = 45, hjust = 1), legend.position = "bottom") +
+  labs(x = "Depid")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.Month", ".png")), height = 9, width = 12)
+
+ss %>% 
+  ggplot() +
+  geom_boxplot(aes(x = fct_reorder(.f=loc.depid, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE), 
+                   y = prop_in_depth20_in_hr_bin, fill = MonGrp3)) +
+  geom_text(data = tx, aes(x = loc.depid, y=-2,label = hr_bin), colour = "red")+
+  theme(axis.text = element_text(angle = 45, hjust = 1), legend.position = "bottom") +
+  labs(x = "Depid")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.MonGrp2", ".png")), height = 9, width = 12)
+```
+- reg: jdf more on the low side, sw and west on high side
+- month: Jul on low side, and Oct, June and Aug on high side, Sep mid and high 
+- grp month: jun jul all across the board, spe Oct also, Aug mid and high
+
+
+## plot by one factor
+
+```{r singlefactorplots}
+
+ss %>% group_by(Region) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ungroup() %>% 
+  ggplot(aes(x = fct_reorder(.f=Region, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE), 
+             y = prop_in_depth20_in_hr_bin)) +
+  # aes(x = Region,  y = prop_in_depth20_in_hr_bin)) +
+  geom_boxplot(notch = T) +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  stat_summary(
+    geom="text",
+    fun = unique,
+    aes(y=stage(n.Depid, after_stat = 105),
+        label = after_stat(y)), 
+    colour = "blue"
+  ) +
+  labs(x = "Region")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Region", ".png")), height = 9, width = 12)
+
+ss %>% group_by(RegGrp2) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ungroup() %>% 
+  ggplot(aes(x = fct_reorder(.f=RegGrp2, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE), 
+             y = prop_in_depth20_in_hr_bin)) +
+  # aes(x = RegGrp2,  y = prop_in_depth20_in_hr_bin)) +
+  geom_boxplot(notch = T) +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  stat_summary(
+    geom="text",
+    fun = unique,
+    aes(y=stage(n.Depid, after_stat = 105),
+        label = after_stat(y)), 
+    colour = "blue"
+  ) +
+  labs(x = "RegGrp2")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "RegGrp2", ".png")), height = 9, width = 12)
+
+ss %>% group_by(Crep) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ungroup() %>% 
+  ggplot(aes(x = fct_reorder(.f=Crep, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE), 
+             y = prop_in_depth20_in_hr_bin)) +
+  # aes(x = Crep,  y = prop_in_depth20_in_hr_bin)) +
+  geom_boxplot(notch = T) +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0), label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  stat_summary(
+    geom="text",
+    fun = unique,
+    aes(y=stage(n.Depid, after_stat = 105), label = after_stat(y)), 
+    colour = "blue"
+  ) +
+  labs(x = "Crep")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "just.crep", ".png")), height = 9, width = 12)
+
+
+ss %>% group_by(Night) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ungroup() %>% 
+  ggplot(aes(x = fct_reorder(.f=Night, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE), 
+             y = prop_in_depth20_in_hr_bin)) +
+  # aes(x = Night,  y = prop_in_depth20_in_hr_bin)) +
+  geom_boxplot(notch = T) +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0), label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  stat_summary(
+    geom="text",
+    fun = unique,
+    aes(y=stage(n.Depid, after_stat = 105), label = after_stat(y)), 
+    colour = "blue"
+  ) +
+  labs(x = "Night")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "just.night", ".png")), height = 9, width = 12)
+
+ss %>% group_by(Month) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ungroup() %>% 
+  ggplot(aes(x = fct_reorder(.f=Month, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE), 
+             y = prop_in_depth20_in_hr_bin)) +
+  geom_boxplot(notch = T) +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0), label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  stat_summary(
+    geom="text",
+    fun = unique,
+    aes(y=stage(n.Depid, after_stat = 105), label = after_stat(y)), 
+    colour = "blue"
+  ) +
+  labs(x = "Month")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Month", ".png")), height = 9, width = 12)
+
+ss %>% group_by(MonGrp3) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ungroup() %>% 
+  ggplot(aes(x = fct_reorder(.f=MonGrp3, .x=prop_in_depth20_in_hr_bin, .na_rm = TRUE), 
+             y = prop_in_depth20_in_hr_bin)) +
+  geom_boxplot(notch = T) +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0), label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  stat_summary(
+    geom="text",
+    fun = unique,
+    aes(y=stage(n.Depid, after_stat = 105), label = after_stat(y)), 
+    colour = "blue"
+  ) +
+  labs(x = "MonGrp")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "MonGrp", ".png")), height = 9, width = 12)
+
+
+```
+
+- regions - all are diff except west, increasing time in shallow from east to west, only 1 dep in west, not diff from sw
+- RegGrp2 = diff, increasing time in shallow from jdf to sw west
+- crep - all diff
+- night - all diff
+- month - Jul and Oct low, Sep overalps with oct, Aug and Jun high but diff
+- grp month - Sep oct low, aug mid, jun jul higher but overlap w Aug
+
+## Plot prop by crep, colour by Region
+
+```{r crep-col-region}
+# to make labels smaller for plots
+# mini.Depids <- ss %>% distinct(Depid) %>% 
+#   mutate(x=1:n_distinct(ss$Depid))
+#   
+# ss <- left_join(ss, mini.Depids) %>% 
+#   mutate(c = case_when(Crep == "day" ~ 1,
+#                        Crep == "crep"~ 2,
+#                        Crep == "night"~3))
+ss %>% filter(Crep == "day") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = Region))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Prop by Depid", "Day only, col by Region")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.reg.day", ".png")), height = 12, width = 9)
+
+ss %>% filter(Crep == "crep") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = Region))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Prop by Depid", "Crep only, col by Region")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.reg.crep", ".png")), height = 12, width = 9)
+
+ss %>% filter(Crep == "night") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = Region))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Prop by Depid", "night only, col by Region")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.reg.night", ".png")), height = 12, width = 9)
+```
+
+Regions:
+-  day: ejdf always low, w pretty high, wjdf spans across low ot high, sw high with some mid
+-  crep: ejdf high (only 2 deps), wjdf mid, sw mostly low, one high, w high
+-  night: none in ejdf, wjdf some low some high, sw some mid some high, w high
+
+## Plot prop by crep, colour by grouped regions
+
+```{r crep-col-grpreg}
+ss %>% filter(Crep == "day") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = RegGrp2))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.reg2.day", ".png")),
+                 height = 12, width = 9)
+
+ss %>% filter(Crep == "crep") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = RegGrp2))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.reg2.crep", ".png")),
+                 height = 12, width = 9)
+
+ss %>% filter(Crep == "night") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = RegGrp2))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.reg2.nt", ".png")),
+                 height = 12, width = 9)
+
+```
+
+
+Grp reg:
+- day: jdf low to high, sw and w only high
+-  crep: sw low and high, jdf all across
+-  night: sw west in middle, jdf all across
+
+## Plot prop by crep, colour by Month
+
+```{r crep-col-mon}
+
+ss %>% filter(Crep == "day") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = Month))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.mon.day", ".png")),
+                 height = 12, width = 9)
+
+ss %>% filter(Crep == "crep") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = Month))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.mon.crep", ".png")),
+                 height = 12, width = 9)
+
+ss %>% filter(Crep == "night") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = Month))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.mon.night", ".png")),
+                 height = 12, width = 9)
+
+
+```
+
+
+## Plot prop by crep, colour by grouped months
+
+```{r crep-col-mongrp}
+
+ss %>% filter(Crep == "day") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = MonGrp3))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.mon.grp3.day", ".png")), height = 12, width = 9)
+
+ss %>% filter(Crep == "crep") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = MonGrp3))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.mon.grp3.crep", ".png")), height = 12, width = 9)
+
+ss %>% filter(Crep == "night") %>% 
+  mutate(loc.depid.ordered = paste(Crep, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = MonGrp3))+
+  geom_boxplot(notch = T) +
+  facet_wrap(Crep~., 
+             scales='free_x',
+             nrow=3) +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.col.mon.grp3.night", ".png")), height = 12, width = 9)
+
+
+ss %>% #filter(Crep == "night") %>% 
+  mutate(loc.depid.ordered = paste(Crep, RegGrp2, depid.short, sep=".")) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median),
+             y = prop_in_depth20_in_hr_bin, 
+             fill = MonGrp3))+
+  geom_boxplot(notch = T) +
+  facet_grid(Crep~RegGrp2,
+             scales='free_x') +
+  theme(axis.text = 
+          element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  labs(x = "Depid") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.crep.reg2.col.mon.grp3", ".png")), height = 12, width = 9)
+
+```
+
+Grouped Months:
+- day: jdf low to high, sw and w only high
+- crep: sw low and high, jdf all across
+- night: sw west in middle, jdf all across
+
+
+Months:
+day: jun high, jul low, Aug high, sep mid, oct low
+crep: jun low and one high, jul high, aug mid, sep low and mid, oct mid
+night: jun mid, jul none, aug low, sep mid high, oct high
+
+## Facet by crep - grouped by factors
+
+```{r crep-grp-factors}
+ss %>% 
+  mutate(loc.depid.ordered = paste(Crep, Month, depid.short, sep="."))%>% 
+  # group_by(depid.short, Crep, Month) %>%
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+             y = prop_in_depth20_in_hr_bin,
+             fill = Region))+
+  geom_boxplot() +
+  facet_grid(Crep~Month, scales='free_x' ) +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") 
+# day: jul low, jun high, aug low to high, sep low or high, oct low 
+# crep: jun mostly low w one high, jul high, aug mid to high, sep mid to high, oct high
+# night: none in jul, aug mostly low one high, , wjdf some low some high, sw some low some high, w high
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.crep.mon.col.reg", ".png")), height = 12, width = 9)
+
+
+ss %>% 
+  mutate(loc.depid.ordered = paste(Crep, Month, depid.short, sep="."))%>% 
+  filter(Crep == "day") %>% #, !Region == "west") %>% 
+  group_by(depid.short, Crep, Month) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+             y = prop_in_depth20_in_hr_bin,
+             fill = Region))+
+  geom_boxplot() +
+  facet_grid(Region~Month, scales='free_x') +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Filtered by day (no crep or night)")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.reg.mon.col.reg.DAY", ".png")), height = 12, width = 9)
+
+ss %>% 
+  mutate(loc.depid.ordered = paste(Crep, Month, depid.short, sep="."))%>% 
+  filter(Crep == "crep") %>% #, !Region == "west") %>% 
+  # group_by(depid.short, Crep, Month) %>% 
+  ggplot(aes(
+    x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+    y = prop_in_depth20_in_hr_bin, fill = Region))+
+  geom_boxplot() +
+  facet_grid(Region~Month, 
+             scales='free_x') +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Filtered by crep (no night or day)")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.reg.mon.col.reg.CREP", ".png")), height = 12, width = 9)
+
+ss %>% 
+  mutate(loc.depid.ordered = paste(Crep, Month, depid.short, sep="."))%>% 
+  filter(Crep == "night") %>% #, !Region == "west") %>% 
+  # group_by(depid.short, Crep, Month) %>% 
+  ggplot(aes(
+    x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+    y = prop_in_depth20_in_hr_bin, fill = Region))+
+  geom_boxplot() +
+  facet_grid(Region~Month, 
+             scales='free_x') +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Filtered by night (no crep or day)")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.reg.mon.col.reg.NT", ".png")), height = 12, width = 9)
+
+# combine oct with sep, and e with w jdf, sw with west
+ss %>% 
+  mutate(loc.depid.ordered = paste(Crep, MonGrp3, depid.short, sep="."))%>% 
+  filter(Crep == "day") %>% #, !Region == "west") %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+             y = prop_in_depth20_in_hr_bin,
+             fill = Region))+
+  geom_boxplot() +
+  facet_grid(RegGrp2~MonGrp3, scales='free_x') +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Filtered by day (no crep or night)")
+# if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.reg.mon.col.reg.DAY", ".png")), height = 12, width = 9)
+
+ss %>% 
+  mutate(loc.depid.ordered = paste(Crep, MonGrp3, depid.short, sep="."))%>% 
+  filter(Crep == "crep") %>% #, !Region == "west") %>% 
+  ggplot(aes(
+    x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+    y = prop_in_depth20_in_hr_bin, fill = Region))+
+  geom_boxplot() +
+  facet_grid(RegGrp2~MonGrp3, 
+             scales='free_x') +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Filtered by crep (no night or day)")
+# if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.reg.mon.col.reg.NT", ".png")), height = 12, width = 9)
+
+ss %>% 
+  mutate(loc.depid.ordered = paste(Crep, MonGrp3, depid.short, sep="."))%>% 
+  filter(Crep == "night") %>% #, !Region == "west") %>% 
+  ggplot(aes(
+    x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+    y = prop_in_depth20_in_hr_bin, fill = Region))+
+  geom_boxplot() +
+  facet_grid(RegGrp2~MonGrp3, 
+             scales='free_x') +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Filtered by night (no crep or day)")
+# if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.reg.mon.col.reg.NT", ".png")), height = 12, width = 9)
+
+
+# combine oct with sep, and e with w jdf, sw with west - facet by crep
+ss %>% 
+  mutate(loc.depid.ordered = paste(Crep, MonGrp3, depid.short, sep="."))%>% 
+  # filter(Crep == "day") %>% #, !Region == "west") %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+             y = prop_in_depth20_in_hr_bin,
+             fill = Region))+
+  geom_boxplot() +
+  facet_grid(Crep~MonGrp3, scales='free_x') +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Jun/Jul, Aug, Sep/Oct", "sw + w, e+w jdf")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.crep.MonGrp3.col.reg", ".png")), height = 12, width = 9)
+
+# combine oct with sep, and e with w jdf, sw with west - facet by crep
+ss %>% 
+  mutate(loc.depid.ordered = paste(Crep, MonGrp2, depid.short, sep="."))%>% 
+  # filter(Crep == "day") %>% #, !Region == "west") %>% 
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+             y = prop_in_depth20_in_hr_bin,
+             fill = Region))+
+  geom_boxplot() +
+  facet_grid(Crep~MonGrp2, scales='free_x') +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Aug, Jun/Jul/Sep/Oct", "sw + w, e+w jdf")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.crep.MonGrp2.col.reg", ".png")), height = 12, width = 9)
+```
+
+day:
+- oct wjdf could be joined with sep wjdf
+- jul ejdf could be joined with wjdf sep/oct
+- jun sw is like aug sw
+
+jun/jul, aug, sep/oct
+e/wjdf, sw, w
+
+wjdf high in aug low in sept
+sw variable in aug, low in sep/oct
+ejdf low in jul/aug
+
+night:
+- only one dep in each of aug and sep sw
+
+Check diff between mean combining all Depid hr bins vs mean of means within Depids
+
+```{r comp-mean-of-means}
+
+# adapted from above
+sum.grp2 <- ss %>% dplyr::select(
+  depid.short, Region, Month, Crep, prop_in_depth20_in_hr_bin) %>%
+  group_by(depid.short, Region, Month, Crep) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin))
+
+ss %>% 
+  mutate(loc.depid.ordered = paste(Region, Month, Crep, sep="_"))%>% 
+  group_by(Region, Month, Crep) %>%
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, prop_in_depth20_in_hr_bin, median), 
+             y = prop_in_depth20_in_hr_bin, fill = Region))+
+  geom_boxplot() +
+  facet_grid(Crep~Month, scales='free_x') +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Mean of all hr bins within factor combination", "weighted by Depid")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "comp.means.overall", ".png")), height = 12, width = 9)
+
+
+sum.grp2 %>% 
+  mutate(loc.depid.ordered = paste(Region, Month, Crep, sep="_"))%>% 
+  group_by(Region, Month, Crep) %>%
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, mean_by_Depid, median)))+
+  geom_boxplot(aes(y = mean_by_Depid, fill = Region)) +
+  facet_grid(Crep~Month, scales='free_x') +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  stat_summary(fun = length, geom = "text",
+               aes(y=stage(mean_by_Depid, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Mean of means of all hr bins within factor combination", "not weighted by Depid")
+if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "comp.mean.of.means", ".png")), height = 12, width = 9)
+
+
+```
+
+Very similar, same patterns, just reduced sd for mean of means as expected.
+So maybe it's ok to include factor combo's that have only one Depid but many hours. 
+
+Min hours?
+
+# Sample size tables by factor combinations
+
+## Single factors
+
+- Region (or grouped)
+- Month (or grouped)
+- Crep period (or day-night)
+
+```{r singlefactortbls}
+# 
+# set_table_properties(layout = "autofit",
+#                        opts_word = list(split = FALSE, keep_with_next = TRUE))
+
+Depid.sum %>% group_by(Month) %>%
+  summarise("Tags" = sum(n_distinct(Depid)), "Hrs" = n_distinct(hr_bin)) %>% 
+  flextable()  %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+Depid.sum %>% group_by(Crep) %>%
+  mutate(TagsCrep = n_distinct(Depid), HrsCrep = n_distinct(hr_bin)) %>% 
+  group_by(Night) %>%
+  mutate(TagsNt = n_distinct(Depid), HrsNt = n_distinct(hr_bin)) %>% 
+  distinct(Crep, TagsCrep, HrsCrep, Night, TagsNt, HrsNt) %>% 
+  flextable::flextable() %>% 
+  merge_v(j = "Night") %>%
+  merge_v(j = "TagsNt") %>%
+  merge_v(j = "HrsNt") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+Depid.sum %>% group_by(Region) %>%
+  mutate("Tags" = sum(n_distinct(Depid)), "Hrs" = n_distinct(hr_bin)) %>% 
+  group_by(RegGrp2) %>%
+  mutate("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  distinct(Region, Tags, Hrs, RegGrp2, TagsGrp, HrsGrp) %>% 
+  flextable::flextable() %>% 
+  merge_v(j = "RegGrp2") %>%
+  merge_v(j = "TagsGrp") %>%
+  merge_v(j = "HrsGrp") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+```
+
+\newpage
+
+## Multiple factors
+
+### Regions
+
+(all or grouped) + month (all or grouped), crep (or day-night)
+
+```{r dblfactor}
+Depid.sum %>% 
+  group_by(RegGrp2, Month) %>%
+  mutate("TagsGrp" = n_distinct(Depid), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  arrange(RegGrp2) %>% 
+  group_by(RegGrp2, Region, Month) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  distinct(Region, Month, Tags, Hrs, RegGrp2, TagsGrp, HrsGrp) %>% 
+  arrange(RegGrp2, Month) %>%
+  flextable::flextable() %>%   
+  merge_v(j = "RegGrp2") %>%
+  merge_v(j = "Region") %>%
+  merge_v(j = "TagsGrp") %>%
+  merge_v(j = "HrsGrp") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+Depid.sum %>% 
+  group_by(Region, Night) %>%
+  mutate("TagsNt" = n_distinct(Depid), "HrsNt" = n_distinct(hr_bin)) %>% 
+  arrange(Region) %>% 
+  group_by(Region, Crep, Night) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  distinct(Region, Crep, Tags, Hrs, Night, TagsNt, HrsNt) %>% 
+  arrange(Region, Crep) %>%
+  flextable::flextable() %>%   
+  merge_v(j = "Region") %>%
+  merge_v(j = "Night") %>%
+  merge_v(j = "TagsNt") %>%
+  merge_v(j = "HrsNt") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+Depid.sum %>% 
+  group_by(RegGrp2, Night) %>%
+  mutate("TagsNt" = n_distinct(Depid), "HrsNt" = n_distinct(hr_bin)) %>% 
+  arrange(RegGrp2) %>% 
+  group_by(RegGrp2, Crep, Night) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  distinct(RegGrp2, Crep, Tags, Hrs, Night, TagsNt, HrsNt) %>% 
+  arrange(RegGrp2, Crep) %>%
+  flextable::flextable() %>%   
+  merge_v(j = "RegGrp2") %>%
+  merge_v(j = "Night") %>%
+  merge_v(j = "TagsNt") %>%
+  merge_v(j = "HrsNt") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+
+
+```
+
+\newpage
+
+### Month
+
++ region, grouped regions, crep or night
+
+```{r month}
+
+Depid.sum %>% group_by(Month, Region) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  group_by(Month, RegGrp2) %>%
+  mutate("TagsGrp" = n_distinct(Depid), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  distinct(Month, Region, Tags, Hrs, RegGrp2, TagsGrp, HrsGrp) %>%
+  arrange(Month, Region) %>% 
+  flextable::flextable() %>% 
+  merge_v(j = "Month") %>%
+  merge_v(j = "RegGrp2") %>%
+  merge_v(j = "TagsGrp") %>%
+  merge_v(j = "HrsGrp") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+Depid.sum %>% group_by(Month, Crep) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  group_by(Month, Night) %>%
+  mutate("TagsNt" = n_distinct(Depid), "HrsNt" = n_distinct(hr_bin)) %>% 
+  distinct(Month, Crep, Tags, Hrs, Night, TagsNt, HrsNt) %>%
+  arrange(Month, Crep) %>% 
+  flextable::flextable() %>% 
+  merge_v(j = "Month") %>%
+  merge_v(j = "Night") %>%
+  merge_v(j = "TagsNt") %>%
+  merge_v(j = "HrsNt") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+```
+
+\newpage
+
+### Crep
+
++ region, grouped regions or month
+
+```{r crep}
+# wrap_plots(
+#   gen_grob(r.cr, fit = "fixed", just = "top"),
+#   gen_grob(rg.cr, fit = "fixed", just = "top"),
+#   design = "AABBB")
+
+
+# crep x reg/reggrp
+Depid.sum %>% group_by(Crep, Region) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  group_by(Crep, RegGrp2) %>%
+  mutate("TagsGrp" = n_distinct(Depid), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  distinct(Crep, Region, Tags, Hrs, RegGrp2, TagsGrp, HrsGrp) %>%
+  arrange(Crep, Region) %>% 
+  flextable::flextable() %>% 
+  merge_v(j = "Crep") %>%
+  merge_v(j = "RegGrp2") %>%
+  merge_v(j = "TagsGrp") %>%
+  merge_v(j = "HrsGrp") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# cr/nt x mon
+# cr.m <- 
+Depid.sum %>% 
+  group_by(Crep, Month) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  flextable::flextable() %>%   
+  merge_v(j = "Crep") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+
+
+# wrap_plots(gen_grob(cr.r, fit = "fixed", just = "top"),
+#            gen_grob(cr.rg, fit = "fixed", just = "top"),
+#            design = "AAABBB")
+
+# wrap_plots(
+#   gen_grob(r.nt, fit = "fixed", just = "top"),
+#   gen_grob(rg.nt, fit = "fixed", just = "top"),
+#   design = "AA BB")
+
+
+# wrap_plots(gen_grob(nt.r, fit = "fixed", just = "top"),
+#            gen_grob(nt.rg, fit = "fixed", just = "top"),
+#            design = "A B")
+```
+
+\newpage
+
+### Night
+
++ region, grouped regions or month
+
+```{r crepplus}
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# wrap_plots(gen_grob(m.cr, fit = "fixed", just = "top"),
+#            gen_grob(m.nt, fit = "fixed", just = "top"),
+#            design = "A BB")
+
+
+Depid.sum %>% group_by(Night, Region) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  group_by(Night, RegGrp2) %>%
+  mutate("TagsGrp" = n_distinct(Depid), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  distinct(Night, Region, Tags, Hrs, RegGrp2, TagsGrp, HrsGrp) %>%
+  arrange(Night, Region) %>% 
+  flextable::flextable() %>% 
+  merge_v(j = "Night") %>%
+  merge_v(j = "RegGrp2") %>%
+  merge_v(j = "TagsGrp") %>%
+  merge_v(j = "HrsGrp") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+# mon x cr/nt
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# nt.m <- 
+Depid.sum %>% 
+  group_by(Night, Month) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  flextable::flextable() %>%   
+  merge_v(j = "Night") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+# wrap_plots(gen_grob(cr.m, fit = "fixed", just = "top"),
+#            gen_grob(nt.m, fit = "fixed", just = "top"),
+#            design = "AA B")
+
+```
+
+
+\newpage
+
+# Checking combinations Jan 26 (CM & EK)
+
+# Reg2 x mon2 x nt
+
+```{r live-reg2-mon2-nt}
+
+sum.grp <- ss %>% 
+  dplyr::select(Depid, Region, RegGrp2, MonGrp2, Night,
+                prop_in_depth20_in_hr_bin) %>%
+  group_by(RegGrp2, MonGrp2, Night) %>% 
+  mutate(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+         overall_sd = sd(prop_in_depth20_in_hr_bin)) %>% 
+  group_by(RegGrp2, MonGrp2, Night, Depid, overall_mean) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  group_by(RegGrp2, MonGrp2, Night, overall_mean) %>% 
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid)) %>% 
+  mutate(across(where(is.numeric), round))
+# write.csv(sum.grp, file.path(dir, "comp.mean.methods.csv"), row.names = F)
+
+ggplot(sum.grp, aes(x = RegGrp2, y = MonGrp2, fill = overall_mean)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = overall_mean), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Night) +
+  scale_y_discrete(limits = rev(levels(sum.grp$MonGrp2))) +
+  labs(title = "Overall mean proportion", subtitle = "for all hr bins across all tags",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+# if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_prop_col_mon_grp_reg_grp", ".png")), width = 10, height = 7.5)
+
+ggplot(sum.grp, aes(x = RegGrp2, y = MonGrp2, fill = mean_of_means)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = mean_of_means), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  facet_wrap(~ Night) +
+  scale_y_discrete(limits = rev(levels(sum.grp$MonGrp2))) +
+  labs(title = "Mean of means", subtitle = "(mean of the mean proportions by Depid)",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_hrbin_prop_col_mon_grp_reg_grp", ".png")), width = 10, height = 7.5)
+```
+
+## 2 regions x crep
+
+```{r live-reg2-cr}
+# 2 reg x crep
+sum.grp.reg2.cr <- ss %>% 
+  dplyr::select(Depid, Region, RegGrp2,
+                Crep,
+                prop_in_depth20_in_hr_bin) %>% 
+  group_by(RegGrp2,
+           Crep) %>% 
+  summarise(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+            overall_sd = sd(prop_in_depth20_in_hr_bin))  %>% 
+  mutate(across(where(is.numeric), round))
+
+sum.grp.reg2.cr.mom <- ss %>% 
+  group_by(RegGrp2, 
+           # MonGrp3, 
+           Crep, Depid) %>%
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  # group_by(RegGrp2, Crep) %>%
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid)) %>% 
+  mutate(across(where(is.numeric), round))
+
+ggplot(sum.grp.reg2.cr, aes(x = RegGrp2, y = Crep, fill = overall_mean)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = overall_mean), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  scale_y_discrete(limits = rev(levels(sum.grp.reg2.cr$Crep))) +
+  labs(title = "Overall mean proportion", subtitle = "for all hr bins across all tags",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+# if(save) ggsave( file.path(dir, comp.plots, paste0("factor_combo_dep_prop_col_mon_grp_reg_grp", ".png")), width = 10, height = 7.5)
+
+ggplot(sum.grp.reg2.cr.mom, aes(x = RegGrp2, y = Crep, fill = mean_of_means)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = mean_of_means), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  scale_y_discrete(limits = rev(levels(sum.grp.reg2.cr.mom$Crep))) +
+  labs(title = "Mean of means", subtitle = "(mean of the mean proportions by Depid)",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+```
+
+## 2 regions x night
+
+```{r live-reg2-night}
+sum.grp.reg2.nt <- ss %>% 
+  dplyr::select(Depid, Region, RegGrp2,
+                Night,
+                prop_in_depth20_in_hr_bin) %>% 
+  group_by(RegGrp2,
+           Night) %>% 
+  summarise(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+            overall_sd = sd(prop_in_depth20_in_hr_bin), n())  %>% 
+  mutate(across(where(is.numeric), round))
+
+
+sum.grp.reg2.nt.mom <- ss %>% 
+  group_by(RegGrp2, 
+           # MonGrp3, 
+           Night, Depid) %>%
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  # group_by(RegGrp2, Night) %>%
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid), n()) %>% 
+  mutate(across(where(is.numeric), round))
+
+ggplot(sum.grp.reg2.nt, aes(x = RegGrp2, y = Night, fill = overall_mean)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = overall_mean), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  scale_y_discrete(limits = rev(levels(sum.grp.reg2.nt$Night))) +
+  labs(title = "Overall mean proportion", subtitle = "for all hr bins across all tags",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+
+ggplot(sum.grp.reg2.nt.mom, aes(x = RegGrp2, y = Night, fill = mean_of_means)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = mean_of_means), color = "black", size = 4) +  # Add count labels
+  scale_fill_viridis_c(direction = -1, option = "G", begin = 0.4, end = 1,
+                       guide=guide_legend(nrow=1)) +
+  scale_y_discrete(limits = rev(levels(sum.grp.reg2.nt.mom$Night))) +
+  labs(title = "Mean of means", subtitle = "(mean of the mean proportions by Depid)",
+       fill = "mean proportion of time in <20 m depth") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom", legend.title.position = "top")
+
+
+```
+
+
+```{r live-reg3}
+
+########################
+
+sum.grp.reg3 <- ss %>% 
+  group_by(RegGrp3,
+  ) %>% 
+  summarise(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+            overall_sd = sd(prop_in_depth20_in_hr_bin))  %>% 
+  mutate(across(where(is.numeric), round))
+
+sum.grp.reg3.mom <- ss %>% 
+  group_by(RegGrp3, 
+           Depid) %>%
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid)) %>% 
+  mutate(across(where(is.numeric), round))
+########################
+```
+
+```{r live-crep}
+
+sum.grp.crep<- ss %>% 
+  group_by(           Crep
+  ) %>% 
+  summarise(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+            overall_sd = sd(prop_in_depth20_in_hr_bin))  %>% 
+  mutate(across(where(is.numeric), round))
+
+
+sum.grp.crep.mom <- ss %>% 
+  group_by(
+    Crep, Depid
+  ) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid)) %>% 
+  mutate(across(where(is.numeric), round))
+
+```
+
+
+```{r live-Month}
+
+########################
+
+sum.grp.mon <- ss %>% 
+  group_by(Month,
+  ) %>% 
+  summarise(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+            overall_sd = sd(prop_in_depth20_in_hr_bin))  %>% 
+  mutate(across(where(is.numeric), round))
+
+
+sum.grp.mon.mom <- ss %>% 
+  group_by(Month,Depid
+  ) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid)) %>% 
+  mutate(across(where(is.numeric), round))
+```
+
+```{r mon2-nt}
+
+
+########################
+
+sum.grp.mon2.nt <- ss %>% 
+  group_by(MonGrp2,
+           Night
+  ) %>% 
+  summarise(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+            overall_sd = sd(prop_in_depth20_in_hr_bin))  %>% 
+  mutate(across(where(is.numeric), round))
+
+
+sum.grp.mon2.nt.mom <- ss %>% 
+  group_by(MonGrp2,
+           Night,Depid
+  ) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid)) %>% 
+  mutate(across(where(is.numeric), round))
+
+
+
+```
+
+```{r mon2-reg2-cr}
+
+########################
+
+sum.grp.mon2.reg2.cr <- ss %>% 
+  group_by(MonGrp2,
+           Crep,
+           RegGrp2
+  ) %>% 
+  summarise(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+            overall_sd = sd(prop_in_depth20_in_hr_bin))  %>% 
+  mutate(across(where(is.numeric), round))
+
+
+sum.grp.mon2.reg2.cr.mom <- ss %>% 
+  group_by(MonGrp2,
+           Crep,
+           RegGrp2,Depid
+  ) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid), n()) %>% 
+  mutate(across(where(is.numeric), round))
+
+
+```
+
+```{r mon2-reg2-nt}
+####################################
+sum.grp.mon2.reg2.nt <- ss %>% 
+  group_by(MonGrp2,
+           Night,
+           RegGrp2
+  ) %>% 
+  summarise(overall_mean = mean(prop_in_depth20_in_hr_bin), 
+            overall_sd = sd(prop_in_depth20_in_hr_bin))  %>% 
+  mutate(across(where(is.numeric), round))
+
+
+sum.grp.mon2.reg2.nt.mom <- ss %>% 
+  group_by(MonGrp2,
+           Night,
+           RegGrp2,Depid
+  ) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin)) %>% 
+  # group_by(RegGrp2, MonGrp3, Crep, overall_mean) %>% 
+  summarise(mean_of_means = mean(mean_by_Depid),
+            sd_of_mean_by_Depids = sd(mean_by_Depid), n()) %>% 
+  mutate(across(where(is.numeric), round))
+
+
+```
+
+## Tables
+
+```{r output}
+sum.grp.crep %>% kableExtra::kable()
+sum.grp.crep.mom  %>% kableExtra::kable()
+sum.grp.mon  %>% kableExtra::kable()
+sum.grp.mon.mom  %>% kableExtra::kable()
+sum.grp.reg3  %>% kableExtra::kable()
+sum.grp.reg3.mom  %>% kableExtra::kable()
+
+sum.grp.reg2.cr  %>% kableExtra::kable()
+sum.grp.reg2.cr.mom  %>% kableExtra::kable()
+sum.grp.reg2.nt  %>% kableExtra::kable()
+sum.grp.reg2.nt.mom  %>% kableExtra::kable()
+
+sum.grp.mon2.nt  %>% kableExtra::kable()
+sum.grp.mon2.nt.mom  %>% kableExtra::kable()
+
+sum.grp.mon2.reg2.cr  %>% kableExtra::kable()
+sum.grp.mon2.reg2.cr.mom  %>% kableExtra::kable()
+sum.grp.mon2.reg2.nt  %>% kableExtra::kable()
+sum.grp.mon2.reg2.nt.mom  %>% kableExtra::kable()
+```
+
+## Boxplots
+
+```{r live-nt-reg2}
+
+# boxplots
+# combine oct with sep, and e with w jdf, sw with west - facet by crep
+ss %>% 
+  mutate(Nt.Reg2 = paste(Night, RegGrp2, sep="."))%>% 
+  ggplot(aes(x = fct_reorder(Nt.Reg2, prop_in_depth20_in_hr_bin, median), 
+             y = prop_in_depth20_in_hr_bin,
+             fill = RegGrp2))+
+  geom_boxplot() +
+  facet_grid(MonGrp2~Night, scales='free_x') +
+  theme(axis.text.x = 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red")
+# if(save) ggsave( file.path(dir, comp.plots, paste0("crep20.", "Depid.facet.crep.MonGrp2.col.reg", ".png")), height = 12, width = 9)
+
+ss %>% 
+  mutate(Nt.Reg2 = paste(Crep, RegGrp2, sep="."))%>% 
+  # filter(Crep == "day") %>% #, !Region == "west") %>% 
+  ggplot(aes(x = fct_reorder(Nt.Reg2, prop_in_depth20_in_hr_bin, median), 
+             y = prop_in_depth20_in_hr_bin,
+             fill = RegGrp2))+
+  geom_boxplot() +
+  facet_grid(MonGrp2~Crep, scales='free_x') +
+  theme(axis.text.x = 
+          # element_text(angle = 45, hjust = 1), 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red")
+
+```
+
+```{r live-nt-reg-mon3}
+
+ss %>% 
+  mutate(reorder = paste(Night, Region, MonGrp3, sep="."))%>% 
+  ggplot(aes(x = fct_reorder(reorder, prop_in_depth20_in_hr_bin, median), 
+             y = prop_in_depth20_in_hr_bin,
+             fill = Region))+
+  geom_boxplot() +
+  facet_grid(MonGrp3~Night, scales='free_x') +
+  theme(axis.text.x = 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red")
+################################################################################
+# look at simple grouping boxplots with and without Depid
+################################################################################
+```
+
+```{r live-reg2-mon3-nt}
+
+ss %>% 
+  ggplot(aes(x = RegGrp2,
+             y = prop_in_depth20_in_hr_bin,
+             fill = RegGrp2))+
+  geom_boxplot() +
+  facet_grid(MonGrp3~Night, scales='free_x') +
+  theme(axis.text.x = 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(prop_in_depth20_in_hr_bin, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red")
+
+ss %>% 
+  group_by(RegGrp2) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ggplot(aes(x = RegGrp2, y = prop_in_depth20_in_hr_bin, fill = RegGrp2))+
+  geom_boxplot() +
+  facet_grid(.~Night, scales='free_x') +
+  theme(axis.text.x = element_blank(), legend.position = "bottom")
+ggsave(file.path(dir, "plots/Jan26/nt.reg2.png"))
+
+
+ss %>% 
+  # group_by(MonGrp3, Depid) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ggplot(aes(x = Depid, y = prop_in_depth20_in_hr_bin, fill = MonGrp3))+
+  geom_boxplot() +
+  facet_grid(MonGrp3~Night, scales='free_x') +
+  theme(axis.text.x = element_blank(), legend.position = "bottom")
+ggsave(file.path(dir, "plots/Jan26/nt.mon3.png"))
+
+
+ss %>% 
+  # group_by(Month, Region, Night) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ggplot(aes(x = Month, y = prop_in_depth20_in_hr_bin))+
+  geom_boxplot() +
+  facet_grid(.~Night, scales='free_x') +
+  theme(legend.position = "bottom") 
+
+ss %>% 
+  group_by(MonGrp3, RegGrp2, Crep) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ggplot(aes(x = MonGrp3, y = prop_in_depth20_in_hr_bin))+
+  geom_boxplot() +
+  facet_grid(RegGrp2~Crep, scales='free_x') +
+  theme(legend.position = "bottom") 
+
+####################################################
+```
+
+```{r more}
+sum.grp2 <- ss %>% dplyr::select(
+  depid.short, MonGrp3, Crep, prop_in_depth20_in_hr_bin) %>%
+  group_by(depid.short, MonGrp3, Crep) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin))
+
+sum.grp2 %>% 
+  mutate(loc.depid.ordered = paste(MonGrp3, Crep, sep="_"))%>% 
+  group_by(MonGrp3, Crep) %>%
+  ggplot(aes(x = fct_reorder(loc.depid.ordered, mean_by_Depid, median)))+
+  geom_boxplot(aes(y = mean_by_Depid, fill = MonGrp3)) +
+  facet_grid(Crep~MonGrp3, scales='free_x') +
+  theme(axis.text = element_blank(),
+        # element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  stat_summary(fun = length, geom = "text",
+               aes(y=stage(mean_by_Depid, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red") +
+  ggtitle("Mean of means of all hr bins within factor combination", "not weighted by Depid")
+
+sum.grp2 <- ss %>% dplyr::select(
+  depid.short, RegGrp2, Night, prop_in_depth20_in_hr_bin) %>%
+  group_by(depid.short, RegGrp2, Night) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin))
+sum.grp2 %>% 
+  ggplot(aes(x = RegGrp2))+
+  geom_boxplot(aes(y = mean_by_Depid)) +
+  facet_grid(Night~RegGrp2, scales='free_x') +
+  theme(element_text(angle = 45, hjust = 1), 
+        legend.position = "bottom") +
+  stat_summary(fun = length, geom = "text",
+               aes(y=stage(mean_by_Depid, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red")
+
+```
+
+
+```{r FINAL}
+sum.grp2 <- ss %>% dplyr::select(
+  depid.short, RegGrp2, Night, prop_in_depth20_in_hr_bin) %>%
+  group_by(depid.short, RegGrp2, Night) %>% 
+  summarise(mean_by_Depid = mean(prop_in_depth20_in_hr_bin),
+            sd_by_Depid = sd(prop_in_depth20_in_hr_bin))
+sum.grp2 %>% 
+  ggplot(aes(x = RegGrp2,
+             y = mean_by_Depid,
+             fill = RegGrp2))+
+  geom_boxplot() +
+  facet_grid(.~Night, scales='free_x') +
+  theme(axis.text.x = 
+          element_blank(),
+        legend.position = "bottom") +
+  stat_summary(fun = length, 
+               geom = "text",
+               aes(y=stage(mean_by_Depid, after_stat = 0),
+                   label = after_stat(y)),
+               vjust = -0.5, color="red")
+
+ss %>% 
+  group_by(RegGrp2, Night) %>% mutate(n.Depid = n_distinct(Depid)) %>% 
+  ggplot(aes(x = RegGrp2, y = prop_in_depth20_in_hr_bin, fill = RegGrp2)) +
+  geom_boxplot() +
+  facet_grid(.~Night, scales='free_x') +
+  theme(legend.position = "bottom") 
+```
+
+\newpage
+
+# Old sample size tables 
+
+```{r old-tbls}
+
+# rg.m <- 
+Depid.sum %>% 
+  group_by(RegGrp2, Month) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  flextable::flextable() %>%   
+  merge_v(j = "RegGrp2") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+# wrap_plots(gen_grob(r.m, fit = "fixed", just = "top"),
+#   gen_grob(rg.m, fit = "fixed", just = "top"),
+#   design = "AABB")
+
+# knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# wrap_plots(gen_grob(m.r, fit = "fixed", just = "top"),
+#            gen_grob(m.rg, fit = "fixed", just = "top"),
+#            design = "AAABB")
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# rg.cr <- 
+Depid.sum %>% 
+  group_by(RegGrp2, Crep) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  flextable::flextable() %>%   
+  merge_v(j = "RegGrp2") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# rg.nt <- 
+Depid.sum %>% 
+  group_by(RegGrp2, Night) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  flextable::flextable() %>%   
+  merge_v(j = "RegGrp2") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+# reg/reggrp x mon
+# r.m <-
+Depid.sum %>%
+  group_by(Region, Month) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Region") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# reg/reggrp x cr
+# r.cr <- 
+Depid.sum %>%
+  group_by(Region, Crep) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Region") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+# reg/regggrp x nt
+# r.nt <-
+Depid.sum %>%
+  group_by(Region, Night) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Region") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+# mon x reg/reggrp
+# m.r <-
+Depid.sum %>%
+  group_by(Month, Region) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Month") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# m.rg <-
+Depid.sum %>%
+  group_by(Month, RegGrp2) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Month") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# mon x cr/nt
+
+# m.cr <- 
+Depid.sum %>%
+  group_by(Month, Crep) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Month") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# m.nt <-
+Depid.sum %>%
+  group_by(Month, Night) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Month") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+# cr x reg/reggrp
+cr.r <-
+  Depid.sum %>%
+  group_by(Crep, Region) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Crep") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# cr.rg <-
+Depid.sum %>%
+  group_by(Crep, RegGrp2) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Crep") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# nt x reg/reggrp
+# nt.r <- 
+Depid.sum %>%
+  group_by(Night, Region) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Night") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# nt.rg <-
+Depid.sum %>%
+  group_by(Night, RegGrp2) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>%
+  flextable::flextable() %>%
+  merge_v(j = "Night") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+```
+
+## More tables
+
+```{r other-tables}
+Depid.sum %>% 
+  group_by(Month, Crep) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  flextable::flextable() %>%   
+  merge_v(j = "Month") 
+
+Depid.sum %>% 
+  group_by(Month, Night) %>%
+  summarise("TagsGrp" = sum(n_distinct(Depid)), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  flextable::flextable() %>%   
+  merge_v(j = "Month") 
+
+Depid.sum %>% group_by(Month, Crep) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  group_by(Month, Night) %>%
+  mutate("TagsGrp" = n_distinct(Depid), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  distinct(Month, Crep, Tags, Hrs, Night, TagsGrp, HrsGrp) %>%
+  arrange(Month, Crep) %>% 
+  flextable::flextable() %>% 
+  merge_v(j = "Month") %>%
+  merge_v(j = "Crep") %>%
+  merge_v(j = "Tags") %>%
+  merge_v(j = "Hrs") %>%
+  merge_v(j = "Night") %>%
+  merge_v(j = "TagsGrp") %>%
+  merge_v(j = "HrsGrp") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+Depid.sum %>% 
+  group_by(Region, Night) %>%
+  mutate("TagsNt" = n_distinct(Depid), "HrsNt" = n_distinct(hr_bin)) %>% 
+  arrange(Region) %>% 
+  group_by(Region, Crep, Night) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  distinct(Region, Crep, Tags, Hrs, Night, TagsNt, HrsNt) %>% 
+  arrange(Region, Crep) %>%
+  flextable::flextable() %>%   
+  merge_v(j = "Region") %>%
+  merge_v(j = "Night") %>%
+  merge_v(j = "TagsNt") %>%
+  merge_v(j = "HrsNt") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+# crep x reg/reggrp
+Depid.sum %>% group_by(Crep, Region) %>%
+  mutate("Tags" = n_distinct(Depid), "Hrs" = n_distinct(hr_bin)) %>% 
+  group_by(Crep, RegGrp2) %>%
+  mutate("TagsGrp" = n_distinct(Depid), "HrsGrp" = n_distinct(hr_bin)) %>% 
+  distinct(Crep, Region, Tags, Hrs, RegGrp2, TagsGrp, HrsGrp) %>%
+  arrange(Crep, Region) %>% 
+  flextable::flextable() %>% 
+  merge_v(j = "Crep") %>%
+  merge_v(j = "Region") %>%
+  merge_v(j = "Tags") %>%
+  merge_v(j = "Hrs") %>%
+  merge_v(j = "RegGrp") %>%
+  merge_v(j = "TagsGrp") %>%
+  merge_v(j = "HrsGrp") %>%
+  theme_vanilla() %>%
+  bold( bold = TRUE,part="header")  %>%
+  flextable::width(j = NULL, width = 1, unit = "in")  %>%
+  autofit()
+
+# ############################################
+# cat('\\begin{center}')     
+# cat('\\begin{tabular}{ c c }')   
+# # cat('\\footnotesize')    
+# print(knitr::kable(sum.months, format = 'latex'))    
+# cat('&')     
+# # cat('\\footnotesize')   
+# print(knitr::kable(sum.regions, format = 'latex'))  
+# cat('\\end{tabular}') 
+# cat('\\end{center}')
+# #######################################
+```
+
+## Grob tables
+
+### Single factor
+
+```{r singlefactor}
+# Depid.sum <- ss.big %>% 
+#   filter(area == "salishsea") %>% 
+#   dplyr::select(Month, Depid, Crep, night, Region, RegGrp3, RegGrp2) %>% 
+#   distinct() %>% 
+#   mutate(Depid = Depid, Region, RegGrp3 = RegGrp3, RegGrp2 = RegGrp2, 
+#          Month = Month, Crep, Night = night)
+tt1 <- ttheme_minimal(
+  core=list(bg_params = list(fill = c("white", "grey"), col=NA),
+            fg_params=list(fontface=3)))
+
+sum.months <- Depid.sum %>% group_by(Month) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+# flextable::flextable()  %>%
+# flextable::theme_vanilla() %>%
+# flextable::bold(bold = TRUE,part="header")  %>%
+# bold(j = "Month") %>%
+# autofit()
+
+sum.regions <- Depid.sum %>% group_by(Region) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+
+gtable_combine(sum.months, sum.regions) %>% grid.arrange()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+sum.RegGrp3 <- Depid.sum %>% group_by(RegGrp3) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+sum.RegGrp2 <- Depid.sum %>% group_by(RegGrp2) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+gtable_combine(sum.RegGrp3, sum.RegGrp2) %>% grid.arrange()
+
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+sum.crep <- Depid.sum %>% group_by(Crep) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+sum.night <- Depid.sum %>% group_by(Night) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+gtable_combine(sum.crep, sum.night) %>% grid.arrange()
+
+```
+
+### Multiple factors
+
+```{r multifactor-tables}
+
+sum.reg.mon <- Depid.sum %>% group_by(Region, Month) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+sum.RegGrp3.mon <- Depid.sum %>% group_by(RegGrp3, Month) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+sum.RegGrp2.mon <- Depid.sum %>% group_by(RegGrp2, Month) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+gtable_combine(sum.reg.mon, sum.RegGrp3.mon, sum.RegGrp2.mon) %>% grid.arrange()
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+sum.reg.crep <- Depid.sum %>% group_by(Region, Crep) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+sum.RegGrp3.crep <- Depid.sum %>% group_by(RegGrp3, Crep) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+sum.RegGrp2.crep <- Depid.sum %>% group_by(RegGrp2, Crep) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+gtable_combine(sum.reg.crep, sum.RegGrp3.crep, sum.RegGrp2.crep) %>% grid.arrange()
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+sum.reg.nt <- Depid.sum %>% group_by(Region, Night) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+sum.RegGrp3.nt <- Depid.sum %>% group_by(RegGrp3, Night) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+sum.RegGrp2.nt <- Depid.sum %>% group_by(RegGrp2, Night) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+gtable_combine(sum.reg.nt, sum.RegGrp3.nt, sum.RegGrp2.nt) %>% grid.arrange()
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+sum.mon.crep <- Depid.sum %>% group_by(Month, Crep) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+sum.mon.nt <- Depid.sum %>% group_by(Month, Night) %>%
+  summarise("Tags" = sum(n_distinct(Depid))) %>% 
+  tableGrob(theme=tt1)
+gtable_combine(sum.mon.crep, sum.mon.nt) %>% grid.arrange()
+knitr::asis_output("<br><br>")  # Adds vertical space in HTML
+
+```
+
+### Even older tables ;)
+
+```{r prev-tables}
+
+# Region `length(unique(Depid))` `length(unique(hr_bin))`
+# <fct>                       <int>                    <int>
+# 1 west                            1                       47
+# 2 sw                             13                      270
+# 3 wc_jdf                         18                      511
+# 4 e_jdf                           8                       69
+ss %>% group_by(RegGrp2) %>% summarise(length(unique(Depid)), length(unique(hr_bin)))
+# RegGrp2 `length(unique(Depid))` `length(unique(hr_bin))`
+# <chr>                     <int>                    <int>
+#   1 jdf                          25                      580
+# 2 sw                           13                      270
+# 3 west                          1                       47
+
+ss %>% group_by(Crep) %>% summarise(length(unique(Depid)), length(unique(hr_bin)))
+
+# Region night `length(unique(Depid))` `length(unique(hr_bin))`
+# <fct>     <chr>                   <int>                    <int>
+# 1 west      day                         1                       33
+# 2 west      night                       1                       14
+# 3 sw        day                        13                      213
+# 4 sw        night                       6                       57
+# 5 wjdf      day                        18                      350
+# 6 wjdf      night                      10                      161
+# 7 ejdf      day                         8                       65
+# 8 ejdf      night                       1                        4
+ss %>% group_by(Region, Month) %>% summarise(length(unique(Depid)), length(unique(hr_bin)))
+# Region Month `length(unique(Depid))` `length(unique(hr_bin))`
+# <fct>     <fct>                       <int>                    <int>
+# 1 west      Aug                             1                       47
+# 2 sw        Jun                             5                      201
+# 3 sw        Aug                             4                       40
+# 4 sw        Sep                             4                       30
+# 5 wc_jdf    Aug                             6                      178
+# 6 wc_jdf    Sep                             9                      316
+# 7 wc_jdf    Oct                             3                       20
+# 8 e_jdf     Jul                             5                       40
+# 9 e_jdf     Aug                             1                        6
+# 10 e_jdf     Sep                            1                       14
+ss %>% group_by(Month, loc.split) %>% summarise(length(unique(Depid)), length(unique(hr_bin)))
+# Month loc.split     `length(unique(Depid))` `length(unique(hr_bin))`
+# <fct>     <fct>                           <int>                    <int>
+#   1 Jun       sw sw                               5                      201
+# 2 Jul       e_jdf e_jdf                         5                       40
+# 3 Aug       sww west                            1                       47
+# 4 Aug       sww sw                              1                        6
+# 5 Aug       sw sw                               3                       34
+# 6 Aug       wc_jdf wc_jdf                       6                      178
+# 7 Aug       e_jdf e_jdf                         1                        6
+# 8 Sep       sw sw                               3                       18
+# 9 Sep       sw_jdf sw                           1                       12
+# 10 Sep       sw_jdf wc_jdf                       1                       66
+# 11 Sep       sw_jdf e_jdf                        1                       14
+# 12 Sep       wc_jdf wc_jdf                       8                      250
+# 13 Oct       wc_jdf wc_jdf                       3                       20
+ss %>% group_by(MonGrp2, Region) %>% summarise(length(unique(Depid)), length(unique(hr_bin)))
+# MonGrp2 Region `length(unique(Depid))` `length(unique(hr_bin))`
+# <fct>      <fct>                       <int>                    <int>
+# 1 JunJul     sw                              5                      201
+# 2 JunJul     e_jdf                           5                       40
+# 3 Aug        west                            1                       47
+# 4 Aug        sw                              4                       40
+# 5 Aug        wc_jdf                          6                      178
+# 6 Aug        e_jdf                           1                        6
+# 7 SepOct     sw                              4                       30
+# 8 SepOct     wc_jdf                         12                      336
+# 9 SepOct     e_jdf                           1                       14
+
+ss %>% group_by(MonGrp2, loc.split) %>% summarise(length(unique(Depid)), length(unique(hr_bin)))
+# MonGrp2 loc.split     `length(unique(Depid))` `length(unique(hr_bin))`
+# <fct>      <fct>                           <int>                    <int>
+# 1 JunJul     sw sw                               5                      201
+# 2 JunJul     e_jdf e_jdf                         5                       40
+# 3 Aug        sww west                            1                       47
+# 4 Aug        sww sw                              1                        6
+# 5 Aug        sw sw                               3                       34
+# 6 Aug        wc_jdf wc_jdf                       6                      178
+# 7 Aug        e_jdf e_jdf                         1                        6
+# 8 SepOct     sw sw                               3                       18
+# 9 SepOct     sw_jdf sw                           1                       12
+# 10 SepOct     sw_jdf wc_jdf                       1                       66
+# 11 SepOct     sw_jdf e_jdf                        1                       14
+# 12 SepOct     wc_jdf wc_jdf                      11                      270
+
+# Summ:
+# june sw most tags a bit more time in shallow at night than in day
+# july jdf, no nights
+# aug jdf night a bit less time in shallow
+# aug sw same ?
+# aug west of swiftsure - much more time in shallow at night
+# sep/oct jdf more time in shallow at night than day
+# sep/oct sw reverse - more time in shallow during day
+# overall monthly trend of june more time at night in shallow, july? aug less time in shallow at night, sep/oct back to more except swiftsure
+beepr::beep(8)
+
+```

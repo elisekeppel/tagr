@@ -1,0 +1,76 @@
+# Update pacea
+remotes::install_github("pbs-assess/pacea")
+library(pacea)
+
+# Data
+they update the package monthly ~ the 20th
+
+## 1. sst from 19 buoys - andrea hilborn
+- 10 min samples - rounded to daily values
+- they made decisions of how to handle data that were missing - CHECK HOW
+
+## 2. British Columbia continental margin - angelica pena
+- roms models
+- interpolate her curvilinear grid to lat long
+- 2x2 161025 cells
+- pena et al 2019
+- bccm will go into us and on outside with update to 2024 data
+
+bccm_data - just bc waters
+bccm_data_full - full extent (currently not inside waters but will with update)
+?bccm_surface_oxygen
+
+VARIABLES
+- do2
+- ph
+- sal
+- temp
+- phyto depth integrated
+- primary prod - depth integrated
+
+DEPTHS
+- sea surface
+- 0-40
+- 40-100
+- 100 to bottom
+- bottom
+
+## 3. noaa oisst
+- currently goes to cdn/us border (inside and outside)
+- I can use pacea code to download similar data from wider/different spatial range
+- can also use pacea internal code to get up to 2025 data
+- 2024 update should include us, but I can download this myself from noaa erddap
+- oisst uses same data souce as Andrea Hilborn (they chose theirs based on her expertise)
+
+## 4. zooplankton in SOG - ANOMALIES
+- since 1996 perry et al 2021
+- kelly young extended each year for sopo, 25 species groups
+- the samples are collected from stations, only in sog
+- not a proper design for abundance, but rather a useful index
+
+## 5. pacific herrying biomass, 5 stocks
+cleary et al upddating annually (and matt)
+
+## 6. harbour seals for 7 regions
+- Strahan
+
+## 7. stock-specific ecosystem summary (ie.hake)
+johnson et al 2025
+
+## 8. hotssea
+- just salish sea, just sst and salinity
+- inside only, doesn't go past mouth of juan de fuca
+
+
+# Travis - spatial
+
+# note the difference here in format
+sst (2x2 km) - wide
+oisst_month (1 degree x 1 degree) - long
+
+sst is too large to save as long format 
+can change like this:
+
+pacea_long(sst) - takes a while! 
+
+

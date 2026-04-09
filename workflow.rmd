@@ -1,0 +1,41 @@
+# Workflow
+
+#-------------------------------------------------------------------------------
+#-------------------------------------------------------------------------------
+# WORKFLOW
+#-------------------------------------------------------------------------------
+#-------------------------------------------------------------------------------
+
+1. download new files from Lisa's onenote folder > RScripts > Data_Raw > MnData
+   and save to ship_strike > data > DataRaw
+# I no longer have access to the tag data folder
+# Taked to Lisa - I can at least access the individual files that have to each be downloaded one by one
+***2. Run James' script R > JFahlbusch > importPRH_1Hz.R - Lisa originally wanted me to run this each time, but she is now doing it.***
+# Asked Lisa if she could let me know when there are new processed tag data
+# She told me to just check her onenote folder to see if there is new data
+3. 0.5_prep_data.R doesn't need to be run every time, just when new objects need to be added to workflow
+4. 1_load_data.R loads data/objects - needed every time
+5. 2_grid.R not every time, just to create grid
+6. 3a_explore_tag_loc_data.R 
+Overview of location data 
+  - plot tag tracks
+  - Examine locations of all tags, by depid, by month, year
+  - assign area (salish sea = cemore area, north coast and north island)
+  - assign 'locations' to examine tags by
+  - save locations into locData and sum.depid - save to diveData in 3b
+  
+7. 3b_explore_tag_1hz_dive_data.R 
+  - Create desired depth_bin_m columns in divedataset and output some summaries
+  - create hourly bin columns
+  - join in locData
+  - get astro data (not get astro data then join as there are large gaps in time that astro is then assigned incorrectly to)
+   - 
+   3c_plot_tag_dive_data.R
+
+3. Data exploration > data_exploration.Rmd
+
+# One-time things
+load shipstrike pkg
+get rgeos old version - needed for shipstrike and James' code
+
+3a explore tag loc data.r

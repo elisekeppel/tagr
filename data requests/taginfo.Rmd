@@ -1,0 +1,264 @@
+---
+title: 
+author: 
+date:
+output: word_document
+---
+`r Sys.Date()`
+
+~~Blame~~ Ask Elise Keppel for questions related to this
+
+## Tag Info for US Ship Strike Working Group 
+for CM presentation at next meeting Dec 16
+
+Requested:
+
+- Plot of all deployments in our study area, coloured by month and by year
+- Counts of tags by month and by year
+- Example depth profile by time for one tag, coloured by night/day
+- proportion of time within 20 m depth during night vs day
+
+Sent Dec 10
+
+Alterations requested Dec 11:
+
+- thinner tracklines
+- order legend by month
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = F,
+                      cache = T, 
+                      message = F, 
+                      warning = F)
+
+rm(list = ls(all = T))
+dir <- "C:/users/keppele/documents/cemore/analysis/ship_strike"
+source(file.path(dir,"R/0_Setup.R"))
+# source(file.path(dir,"R/1_load_data.R"))
+coast <- read_sf("C:/users/keppele/documents/cemore/analysis/cemore_sdm/shapefiles/BC_AK_WA_union_polygon.shp") # incl WA AK
+locDataset <- readRDS(file.path(dir, "data/processing", paste0("locDataset", ".rds")))
+
+# load(file.path(dir, "data/Data_Processed/locDataset.RData")) 
+```
+
+## Deployment counts
+
+### By year
+
+```{r deps-year, ft.align = "left"}
+
+temp <- locDataset %>% 
+  filter(area == "salishsea") %>% 
+  dplyr::select(year, month, depid) %>% distinct()
+# s.brdr <- officer::fp_border(color = "black", width = 1.5)
+
+temp %>%
+  group_by("Year" = year) %>%
+  summarise("Tags deployed" = n()) %>% 
+  flextable::flextable()  %>%
+  flextable::theme_vanilla() %>% # already does the line borders!
+  flextable::bold(bold = TRUE,part="header")  %>%
+  bold(j = "Year") %>%
+  autofit() 
+
+```
+
+### By month
+
+```{r deps-month, ft.align = "left"}
+
+temp %>% 
+  group_by("Month" = month) %>%
+  summarise("Tags deployed" = n()) %>% 
+  flextable::flextable()  %>%
+  flextable::theme_vanilla() %>% # already does the line borders!
+  flextable::bold(bold = TRUE,part="header")  %>%
+  bold(j = "Month") %>%
+  autofit()
+```
+
+### By month and year
+
+```{r deps-year-month, ft.align = "left"}
+
+temp %>% 
+  group_by("Year" = year, "Month" = month) %>%
+  summarise("Tags deployed" = n()) %>% 
+  flextable::flextable()  %>%
+  flextable::theme_vanilla() %>% # already does the line borders!
+  flextable::bold(bold = TRUE,part="header")  %>%
+  bold(j = "Year") %>%
+  bold(j = "Month") %>%
+  autofit() 
+```
+
+\newpage
+
+## Coverage Plots
+
+
+```{r coverage, echo=FALSE}
+locDatasetLines.sf <- readRDS(file.path(dir, "data/processing", paste0("locDatasetLines.sf", ".rds")))
+# total_ext <- readRDS(file.path(dir, paste0("data/spatial/total_ext", ".rds")))
+p <- locDatasetLines.sf %>% filter(area == "salishsea")
+
+g <- ggplot(data=p)+
+  geom_sf(data = coast) +
+  theme(panel.grid.major = element_line(color = gray(.5), linetype = "dashed", linewidth = 0.5),
+        panel.background = element_rect(fill = "aliceblue"),
+        legend.position = "bottom",
+        axis.text.y = element_text(angle = 90, )) +
+  scale_x_continuous(breaks = seq(-126, -122, by = 1)) +
+  scale_y_continuous(breaks = seq(48.2, 49.4, by = 0.4)) +
+  annotate("text", x = 1107000, y = 440000, label = paste(nrow(p), " tags")) +
+  labs(x=NULL, y = NULL)
+    # axis.text=element_blank(),
+
+
+g + geom_sf(aes(colour = Month)) + total_ext
+ggsave(file.path(dir, paste0("plots/locations/tag data locations_col_Month", ".png")), width = 10, height = 7.5)
+# g + geom_sf(aes(colour = Month), linewidth=1) + total_ext
+# ggsave(file.path(dir, paste0("plots/locations/tag data locations_col_Month1", ".png")), width = 7.5, height = 7.5)
+# g + geom_sf(aes(colour = Month), linewidth=0.75) + total_ext
+# ggsave(file.path(dir, paste0("plots/locations/tag data locations_col_Month.75", ".png")), width = 7.5, height = 7.5)
+
+g + geom_sf(aes(colour = Year)) + total_ext
+ggsave(file.path(dir, paste0("plots/locations/tag data locations_col_Year", ".png")), width = 10, height = 7.5)
+#######
+
+# WAS TRYING TO ADD DEPID COUNTS TO LEGEND LABEL, BUT NOT IMP...
+# g <- ggplot(data=p)+
+#   geom_sf(data = coast) +
+#   theme(panel.grid.major = element_line(color = gray(.5), linetype = "dashed", linewidth = 0.5), 
+#         panel.background = element_rect(fill = "aliceblue"),
+#         legend.position = "right") +
+#   annotate("text", x = 1210000, y = 440000, label = paste(nrow(p), " tags")) +
+#   labs(x=NULL, y = NULL)
+# 
+# 
+# month_label <- p %>%
+#   group_by(Month) %>%
+#   summarise(unique_n = n_distinct(depid), .groups = "drop")
+# 
+# legend_labels <- paste0(month_label$Month, " (n=", month_label$unique_n, ")")
+# names(legend_labels) <- month_label$Month
+# 
+# # Plot with custom legend labels
+# ggplot(df, aes(x = id, y = group, color = group)) +
+#   geom_point(size = 3) +
+#   scale_color_discrete(name = "Group",
+#                        labels = legend_labels) +
+#   theme_minimal()
+# 
+# 
+# g + geom_sf(aes(colour = Month), linewidth=1) + total_ext +
+#   labs()
+#   theme(legend.title = element_text(month_label))
+# ggsave(paste0("plots/locations/tag data locations_col_Month.png"), width = 7.5, height = 7.5)
+
+
+# year_label <- p %>%
+#   group_by(Year) %>%
+#   summarise(unique_n = n_distinct(depid), .groups = "drop")
+# g + geom_sf(aes(colour = Year), linewidth=1.25) + total_ext
+# ggsave(paste0("plots/locations/tag data locations_col_Year.png"), width = 7.5, height = 7.5)
+```
+
+\newpage
+
+## Dive depth profile - day vs. night
+
+```{r depth, echo=FALSE, results = 'show'}
+dep.data <- readRDS(file.path(dir, "data/processing", paste0("dep.data", ".rds"))) %>%  # 3176305 x 32
+  mutate(date = date(dttz))
+
+depids <- c("Mn210823-TDR21", "Mn210823-TDR20", "Mn210608-TDR24")
+# for(i in depids){
+  d = dep.data[which(dep.data$depid == depids[1]),]
+  
+  ggplot(data = d) +
+    geom_path(aes(x = dttz, y = -p, group = date, colour = night))  + # , show.legend = F
+    scale_colour_manual(values = c("purple", "darkblue"), name = "Day/Night") +
+    annotate("text", x = d$dttz[nrow(d)/2], y = -(max(d$p)), 
+             label = paste("~", round(difftime(max(d$dttz), min(d$dttz),  units = c("hours")), 1), "hours")) +
+    theme(panel.background = element_rect(fill = "grey80"),
+          panel.grid.major = element_blank(),
+          panel.grid.minor = element_blank()) +
+    ggtitle(paste(unique(d$season), unique(d$year)),
+            paste("Tag:", unique(d$depid))) +
+    labs(x=NULL, y = "Depth (m)")
+  
+d = dep.data[which(dep.data$depid == depids[2]),]
+    
+  ggplot(data = d) +
+    geom_path(aes(x = dttz, y = -p, group = date, colour = night))  + # , show.legend = F
+    scale_colour_manual(values = c("purple", "darkblue"), name = "Day/Night") +
+    annotate("text", x = d$dttz[nrow(d)/2], y = -(max(d$p)), 
+             label = paste("~", round(difftime(max(d$dttz), min(d$dttz),  units = c("hours")), 1), "hours")) +
+    theme(panel.background = element_rect(fill = "grey80"),
+          panel.grid.major = element_blank(),
+          panel.grid.minor = element_blank()) +
+    ggtitle(paste(unique(d$season), unique(d$year)),
+            paste("Tag:", unique(d$depid))) +
+    labs(x=NULL, y = "Depth (m)")
+  
+  d = dep.data[which(dep.data$depid == depids[3]),]
+  
+  ggplot(data = d) +
+    geom_path(aes(x = dttz, y = -p, group = date, colour = night))  + # , show.legend = F
+    scale_colour_manual(values = c("purple", "darkblue"), name = "Day/Night") +
+    annotate("text", x = d$dttz[nrow(d)/2], y = -(max(d$p)), 
+             label = paste("~", round(difftime(max(d$dttz), min(d$dttz),  units = c("hours")), 1), "hours")) +
+    theme(panel.background = element_rect(fill = "grey80"),
+          panel.grid.major = element_blank(),
+          panel.grid.minor = element_blank()) +
+    ggtitle(paste(unique(d$season), unique(d$year)),
+            paste("Tag:", unique(d$depid))) +
+    labs(x=NULL, y = "Depth (m)")
+  # ggsave(filename = paste0("plots/depth_profiles/depth_profile_", i, "_by_day_night.png"), width = 14, height = 7)
+
+
+```
+
+
+\newpage
+
+## Hourly time spent in shallow depth (<20 m): night vs. day
+
+```{r minutes, echo=FALSE, tab.cap="Average minutes per hour tagged whales spent within 20 m depth", ft.align = "left"}
+sum.mins.night <- read.csv(file.path(dir, paste0("summary tables/sum.mins.night", ".csv"))) %>% 
+  dplyr::select(night, mean.shallow.20m, sd.shallow.20m)
+names(sum.mins.night) = c("Day/Night", "Mean minutes per hour", "sd")
+sum.mins.night %>% 
+  flextable::flextable()  %>%
+  flextable::theme_vanilla() %>% # already does the line borders!
+  flextable::bold(bold = TRUE,part="header")  %>%
+  bold(j = "Day/Night") %>%
+  colformat_double(digits = 0) %>%
+  autofit() 
+```
+
+## Other info requested Dec 12
+
+Hey! Can I ask you for a couple of additional things for this presentation? :
+1) Total number of kms surveyed to date in our study area in the full 2020 - 2025 survey period (I know that the effort plots are on Sharepoint, but I couldn't find a summary of the total amount of effort)
+2) Total number of on-effort humpback whale sightings (full survey area and survey period)
+3) Would it be possible to do a couple of quick boxplots showing:
+a) proportion of time in upper 12 m - day 
+b) proportion of time in upper 12 m - night
+c) proportion of time in upper 20 m - day 
+d) proportion of time in upper 20 m - night
+
+Total distance surveyed = `r floor(sum( readRDS(paste0("C:/users/keppele/documents/cemore/analysis/cemore_sdm/data/eff/all_effort_lines_to_2025_10.rds"))$length_km))`
+`
+```{r extra}
+
+ all_effort_lines_clean <- readRDS(paste0("C:/users/keppele/documents/cemore/analysis/cemore_sdm/data/eff/all_effort_lines_to_2025_10.rds"))
+
+sum(all_effort_lines_clean$length_km)
+
+```
+
+729 sightings of 1194 hw's
+
+

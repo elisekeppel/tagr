@@ -1,0 +1,607 @@
+---
+title: "Tag Data Exploration"
+author: 
+date: 
+output: word_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = F, cache = T, warning = F, message = F)
+# rm(list = ls(all = T))
+dir <- "C:/users/keppele/documents/cemore/analysis/ship_strike"
+
+source(file.path(dir,"R/0_Setup.R"))
+source(file.path(dir,"R/1_load_data.R"))
+
+locDataset.ce <- locDataset %>%  
+  # filter(Long > -130, Lat < 54) %>% # remove points on the north coast
+  mutate(year = as.factor(year(dttz)), 
+         month = month(dttz), 
+         month_abb = factor(month.abb[month], levels = month.abb[sort(unique(month(locDataset$dttz)))]),
+         my = paste(month_abb, year), 
+         hour = hour(dttz), 
+         time_category = factor(
+           case_when(
+             between(hour, 0,  6)  ~ "early am",
+             between(hour, 6,  12) ~ "late am",
+             between(hour, 12, 18) ~ "early pm",
+             between(hour, 18, 24) ~ "late pm"
+           ), levels = c("early am",
+                         "late am",
+                         "early pm",
+                         "late pm")),
+         hour = as.factor(hour),
+         season = factor(dplyr::case_when(
+           month %in% c(1:3) ~ "Winter",
+           month %in% c(4:6) ~ "Spring",
+           month %in% c(7:9) ~ "Summer",
+           month %in% c(10:12)  ~ "Fall"
+         ), levels = c("Winter", "Spring", "Summer", "Fall")))
+
+depid_sum <- locDataset.ce %>% 
+  rename(Season=season, Year = year, Month = month_abb) %>% 
+  group_by(Season, Month, Year, depid) %>% 
+  summarise(hours_on = round(difftime(max(dttz), min(dttz), units = "hours"), 1)) %>% 
+  arrange(Season, Month, Year)
+
+```
+
+`r Sys.Date()` - currently have data from `r length(unique(locDataset.ce$depid))` of total 40 south coast tags (`r sum(depid_sum$hours_on)` hours)
+
+# LOCATION DATA
+
+- locDataset.ce dim: `r dim(locDataset.ce)`
+- locDataset.ce fields: `r names(locDataset.ce)`
+- years w data: `r unique(locDataset.ce$year) `
+- months w data: `r unique(locDataset.ce$month_abb) `
+- hours: `r unique(locDataset.ce$hour) %>% sort() `
+- number of deployments: `r unique(locDataset.ce$depid) %>% length() `
+
+```{r loc-tables, echo = F}
+
+seasonMonthYear<- depid_sum %>%
+  group_by(Season, Month, Year) %>% 
+  summarise("tags/month&year" = length(unique(depid)), 
+            "hours/month&year" = sum(hours_on))
+
+seasonMonth <- depid_sum %>% 
+  group_by(Season, Month) %>% 
+  summarise("tags/month" = length(unique(depid)), 
+            "hours/month" = sum(hours_on))
+
+seasonal <- depid_sum %>% 
+  group_by(Season) %>%
+  summarise("tags/season" = length(unique(depid)), 
+            "hours/season" = sum(hours_on))
+```
+
+## Summary tables
+
+### Seasonal sum
+
+```{r tab-season-sum, ft.align="left"}
+s.rows <- seasonal %>% group_by(Season) %>% summarise(s.n = n()) %>% ungroup() %>% mutate(x = cumsum(s.n))
+s <- s.rows$x
+s.brdr <- officer::fp_border(color = "black", width = 1.5)
+
+seasonal %>%
+  flextable::flextable()  %>%
+  flextable::merge_v(j = "Season") %>%
+  flextable::theme_vanilla() %>% # already does the line borders!
+  flextable::bold(bold = TRUE,part="header")  %>%
+  bold(j = "Season") %>% 
+  autofit() %>% 
+  hline(i = c(s), border = s.brdr)
+```
+
+### Monthly sum
+
+```{r tab-month-sum, ft.align="left"}
+s.rows <- seasonMonth %>% group_by(Season) %>% summarise(s.n = n()) %>% ungroup() %>% mutate(x = cumsum(s.n))
+s <- s.rows$x
+
+seasonMonth %>%
+  flextable::flextable()  %>%
+  flextable::merge_v(j = "Season") %>%
+  flextable::merge_v(j = "Month") %>%
+  flextable::theme_vanilla() %>% # already does the line borders!
+  flextable::bold(bold = TRUE,part="header")  %>%
+  bold(j = "Season") %>% 
+  autofit() %>% 
+  hline(i = c(s), border = s.brdr)
+```
+
+### Month-year sum
+
+```{r tab-monthYear-sum, ft.align="left"}
+
+s.rows <- seasonMonthYear %>% group_by(Season) %>% summarise(s.n = n()) %>% ungroup() %>% mutate(x = cumsum(s.n))
+s <- s.rows$x
+
+seasonMonthYear %>%
+  flextable::flextable()  %>%
+  flextable::merge_v(j = "Season") %>%
+  flextable::merge_v(j = "Month") %>%
+  flextable::theme_vanilla() %>% # already does the line borders!
+  flextable::bold(bold = TRUE,part="header")  %>%
+  bold(j = "Season") %>% 
+  autofit() %>% 
+  hline(i = c(s), border = s.brdr)
+```
+
+### Deployment sum
+
+\newpage
+
+```{r tab-depid-sum, ft.align="left"}
+x <- left_join(depid_sum, seasonMonthYear) %>% 
+  left_join(seasonMonth) %>% 
+  left_join(seasonal) %>% 
+  # select(Season, "tags/season", "hours/season",
+  #        Month, "tags/month", "hours/month",
+  #        Year, "tags/month&year", "hours/month&year", 
+  #        depid, hours_on)
+  select(Season,
+         "tags/season",
+         Month,
+         # "tags/month",
+         Year,
+         # "tags/month&year",
+         depid,
+         hours_on,
+         # "hours/month&year", 
+         "hours/month",
+         "hours/season")
+s.rows <- x %>% group_by(Season) %>% summarise(s.n = n()) %>% ungroup() %>% mutate(x = cumsum(s.n))
+s <- s.rows$x
+s.brdr <- officer::fp_border(color = "black", width = 1)
+
+x %>%
+  flextable::flextable()  %>%
+  fontsize(size = 9) %>% 
+  flextable::merge_v(j = c("Season","tags/season","hours/season")) %>%
+  flextable::merge_v(j = c("Month", 
+                           # "tags/month",
+                           "hours/month")) %>%
+  flextable::merge_v(j = c("Year"
+                           # "tags/month&year", 
+                           # "hours/month&year"
+  )) %>%
+  ### flextable::theme_vanilla() %>% # already does the line borders!
+  # flextable::bold(bold = TRUE,part="header")  %>%
+  # bold(j = c("Season", "Month", "Year")) %>% 
+  autofit() %>% 
+  hline(i = c(s), border = s.brdr) %>%
+  width(width = c(0.75, 0.75, 0.75, 0.5,
+                  1.5, 1, 1, 1)) %>%
+  set_header_labels(values = 
+                      # c("Season", "tags/\nseason", "hours/\nseason", 
+                      #   "Month", "tags/\nmonth", "hours/\nmonth", 
+                      #   "Year", "tags/\nmonth\n&year", "hours/\nmonth\n&year",
+                      #   "depid", "hours on"))  
+                      c("Season",                         
+                        # "tags/\nseason",
+                        "tags/se",
+                        "Month", 
+                        # "tags/nmonth", 
+                        "Year",
+                        # "tags/nmonth\n&year",
+                        "depid", "hours_on",
+                        # "hours/nmonth\n&year", 
+                        # "hours/\nmonth",
+                        "hours/mon",
+                        # "hours/\nseason"))
+                        "hours/se"))
+
+#-------------------------------------------------
+```
+
+\newpage
+
+## Plot all tracks from all tags - yellow is vessel traffic lanes
+
+
+```{r tracks, fig.fullwidth=TRUE, fig.width=8, fig.height=6}
+#-------------------------------------------------------------------------------
+# load spatial data 
+#-------------------------------------------------------------------------------
+# from James Fahlbusch summaryandPlots.R 
+# downloaded from Lisa's onenote data folder:
+# https://can01.safelinks.protection.outlook.com/?url=https%3A%2F%2F1drv.ms%2Ff%2Fc%2F1132f7bdf6ace28a%2FEkEL8oCJecNLqekW8dWmHYgBgORsm1cfKuU3eUWY5Oi_Cw%3Fe%3Do2YfXR&data=05%7C02%7CElise.Keppel%40dfo-mpo.gc.ca%7C7f9c5580e6bd48b5865908dd88e78bc8%7C1594fdaea1d94405915d011467234338%7C0%7C0%7C638817250262024957%7CUnknown%7CTWFpbGZsb3d8eyJFbXB0eU1hcGkiOnRydWUsIlYiOiIwLjAuMDAwMCIsIlAiOiJXaW4zMiIsIkFOIjoiTWFpbCIsIldUIjoyfQ%3D%3D%7C0%7C%7C%7C&sdata=Glw5rHZAyIPG2qS7vDKug0z%2F9fl1Ov%2FNJkXdDu9H6ps%3D&reserved=0
+b = getNOAA.bathy(lon1 = min(locDataset$Long-3,na.rm=TRUE), lon2 = max(locDataset$Long+3,na.rm=TRUE), lat1 =max(locDataset$Lat+3,na.rm=TRUE), lat2 = min(locDataset$Lat-3,na.rm=TRUE),resolution = 1)
+# convert bathymetry to data frame
+bf = fortify.bathy(b)
+world <- ne_countries(scale = "large", returnclass = "sf")
+
+g.ext <- ggplot()+
+  geom_sf(data=world)+
+  # geom_sf(data = coast_lr) +
+  geom_sf(data = tss, colour = "yellow", fill = "yellow", alpha = 0.5) +
+  coord_sf(xlim = c(min(diveDataset$Long,na.rm = TRUE)-.5, max(diveDataset$Long,na.rm = TRUE)+.5),
+           ylim = c(min(diveDataset$Lat,na.rm = TRUE)-.5, max(diveDataset$Lat,na.rm = TRUE)+.5), expand = FALSE) +
+  geom_path(data=locDataset, aes(x=Long,y=Lat, colour = depid), linewidth=1.25, alpha = 0.6) +
+  xlab("Longitude") + 
+  ylab("Latitude") + 
+  theme(panel.grid.major = element_line(color = gray(.6), linetype = "dashed", linewidth = 0.2), 
+        panel.background = element_rect(fill = "aliceblue"),
+        legend.position = "bottom",
+        legend.title.position = "top") +
+  ggtitle(paste("Cemore southern salish sea HW tags (data from ", length(unique(locDataset$depid)), " tags)"))
+g.ext
+# dev.new(width =10)
+# ggsave(paste0("../plots/trackline/tag data extent ", length(unique(locDataset$depid)), " tags.png"), plot = g.ext)
+
+```
+
+
+```{r plot-loc-all, fig.fullwidth=TRUE, fig.width=8, fig.height=6}
+# locDataset.ce <- locDataset
+# Plot All tracks on a map
+plot_track <- function(x, 
+                       colour_by,
+                       alpha = 1,
+                       title = NULL, # = paste(depid) 
+                       # line_by, 
+                       facet_by = NULL,
+                       ncol = NULL,
+                       save,
+                       plot = T,
+                       verbose_title = F
+){
+  depid <- unique(x$depid)
+  # print(depid)
+  # title = paste(depid, title)
+  # depid <- deparse(substitute(x))
+  
+  if(!is.null(title)) title = paste(title)
+  if(is.null(title))  title = paste(depid)
+  if(verbose_title) title = paste(title, unique(x$season), unique(x$month_abb), unique(x$year))
+  
+  g <- ggplot()+
+    geom_sf(data=world)+
+    geom_sf(data = tss, colour = "yellow", fill = "yellow", alpha = 0.5) +
+    
+    coord_sf(xlim = c(min(locDataset.ce$Long,na.rm = TRUE)-.5, max(locDataset.ce$Long,na.rm = TRUE)+.5), 
+             ylim = c(min(locDataset.ce$Lat,na.rm = TRUE)-.5, max(locDataset.ce$Lat,na.rm = TRUE)+.5), expand = FALSE) +
+    # add 200m contour
+    geom_contour(data = bf, 
+                 aes(x=x, y=y, z=z),
+                 # breaks=c(-100,-200,-300,-400),
+                 breaks=c(-200),
+                 linewidth=c(0.4),
+                 colour="darkgrey", show.legend = FALSE) +
+    # geom_text_contour(data = bf, aes(x=x, y=y,z = z),breaks=c(-100,-200,-300,-400),
+    # geom_text_contour(data = bf, aes(x=x, y=y,z = z),breaks=c(-200),
+    #                   show.legend = FALSE, linewidth = 2.2, alpha = .6, nudge_y = -.002) +
+    geom_path(data=x,
+              aes(x=Long,y=Lat, 
+                  colour = .data[[colour_by]]
+                  # colour = fhour
+                  # linetype = .data[[line_by]]
+              ),
+              alpha = alpha,
+              linewidth=1.25) +
+    # 
+    # scale_color_discrete(name="Time")+
+    annotation_scale(location = "bl", width_hint = 0.5) + 
+    # xlab("Longitude") +
+    # ylab("Latitude") +
+    theme(panel.grid.major =
+            element_line(color = "grey60", linetype = "dashed", linewidth = 0.2), 
+          axis.text = element_blank(),
+          axis.ticks = element_blank(),
+          panel.background = element_rect(fill = "aliceblue"),
+          legend.position = "bottom",
+          legend.title = element_blank()
+    ) +
+    ggtitle(NULL)
+  if(is.null(ncol)) ncol <- NA
+  if(!is.null(facet_by)) 
+  {
+    tx <- x %>% data.frame() %>% group_by(.data[[facet_by]])
+    tx %<>% dplyr::summarise(N = n_distinct(depid))
+    
+    g <- g + facet_wrap(.~.data[[facet_by]], ncol = ncol)
+    g <- g+geom_text(data = tx, aes(x = -124.3, y = 48.9, label = paste0(N, ifelse(N==1, " tag", " tags"))))
+  }
+  
+  if(save) ggsave(paste("../plots/trackline/", title, ".png"), plot = g)
+  if(plot) g
+}
+```
+
+### Plot all by year
+
+```{r plot-loc-year, fig.fullwidth=TRUE, fig.width=8, fig.height=5.5}
+# plot_track(locDataset.ce, colour_by = "depid", title = "All_depids_by_depid", save = F, alpha = 0.7, plot = T)
+plot_track(locDataset.ce, colour_by = "year", title = "All_depids_by_year", save = F, plot = T, alpha = 0.7)
+
+```
+
+### Plot all by season
+
+```{r plot-loc-season, fig.fullwidth=TRUE, fig.width=8, fig.height=5.5}
+plot_track(locDataset.ce, colour_by = "season", title = "All_depids_by_season", save = F, plot = T, alpha = 0.7)
+
+```
+
+### Plot all by month
+
+```{r plot-loc-mon, fig.fullwidth=TRUE, fig.width=8, fig.height=5.5}
+plot_track(locDataset.ce, colour_by = "month_abb", title = "All_depids_by_month", save = F, plot = T, alpha = 0.7)
+
+```
+
+\newpage
+
+## Plot by season
+
+```{r plot-season, fig.fullwidth=TRUE, fig.width=8, fig.height=12}
+
+plot_track(locDataset.ce, colour_by = "depid", facet_by = "season", title = "All_depids_facet_season_col_depid", save = F, plot = T, alpha = 0.6, ncol = 1)
+
+```
+
+### Season and month
+
+```{r plot-seas-month, fig.fullwidth=TRUE, fig.width=8, fig.height=12}
+plot_track(locDataset.ce, colour_by = "month_abb", facet_by = "season", title = "All_depids_facet_season_col_month", save = F, plot = T, alpha = 0.6, ncol = 1)
+
+```
+
+### Season and hour of day
+
+```{r plot-season-hour, fig.fullwidth=TRUE, fig.width=8, fig.height=12}
+plot_track(locDataset.ce, colour_by = "hour", facet_by = "season", title = "All_depids_facet_season_col_hour", save = F, plot = T, alpha = 0.6, ncol = 1)
+
+```
+
+### Season and daylight
+
+```{r plot-seas-daylight, fig.fullwidth=TRUE, fig.width=8, fig.height=12}
+plot_track(locDataset.ce, colour_by = "time_category", facet_by = "season", title = "All_depids_facet_season_col_timeofday", save = F, plot = T, alpha = 0.6, ncol = 1) +
+  scale_colour_manual(values = c("navy", "light blue", "orange", "purple"))
+
+#######################
+# WHAT ABOUT ADDING IN PLACE IN TIDAL CYCLE??
+#######################
+# depids <- unique(locDataset$depid)# %>% as.list()
+# plot_track(l[[1]], colour_by = "hour", title = "_hour")
+
+# l <- split(locDataset.ce, locDataset.ce$depid)
+# purrr::map(l, plot_track, colour_by = "hour", save = T, verbose_title = T, plot = F, alpha = 0.7)
+
+# library(patchwork)
+# p2021 + p2022 + p2023 + plot_layout(ncol = 1)
+# ggsave("plots/tracklines/yearly_tracklines.png")
+```
+
+## Plot by month
+
+```{r plot-month, fig.fullwidth=TRUE, fig.width=8, fig.height=8}
+
+plot_track(locDataset.ce, colour_by = "depid", facet_by = "month_abb", title = "All_depids_facet_month_col_depid", save = F, plot = T, alpha = 0.6, ncol = 2)
+```
+
+
+### Month and year
+
+```{r plot-month-year, fig.fullwidth=TRUE, fig.width=8, fig.height=8}
+plot_track(locDataset.ce, colour_by = "year", facet_by = "month_abb", title = "All_depids_facet_month_col_hour", save = F, plot = T, alpha = 0.6, ncol = 2)
+```
+
+### Month and hour of day
+
+```{r plot-month-hour, fig.fullwidth=TRUE, fig.width=8, fig.height=8}
+plot_track(locDataset.ce, colour_by = "hour", facet_by = "month_abb", title = "All_depids_facet_month_col_hour", save = F, plot = T, alpha = 0.6, ncol = 2)
+```
+
+
+### Month and daylight
+
+```{r plot-month-daylight, fig.fullwidth=TRUE, fig.width=8, fig.height=8}
+plot_track(locDataset.ce, colour_by = "time_category", facet_by = "month_abb", title = "All_depids_facet_month_col_timeofday", save = F, plot = T, alpha = 0.6, ncol = 2)
+
+```
+
+\newpage
+
+## Plot by month-year
+
+```{r plot-my, fig.fullwidth=TRUE, fig.width=8, fig.height=12}
+plot_track(locDataset.ce, colour_by = "depid", facet_by = "my", title = "All_depids_facet_monthYear_col_depid", save = F, plot = T, alpha = 0.7, ncol = 2)
+```
+
+
+### Month-year and hour of day
+
+```{r plot-my-hour, fig.fullwidth=TRUE, fig.width=8, fig.height=12}
+plot_track(locDataset.ce, colour_by = "hour", facet_by = "my", title = "All_depids_facet_monthYear_col_hour", save = F, plot = T, alpha = 0.7, ncol = 2)
+```
+
+
+### Month-year and daylight
+
+```{r plot-my-daylight, fig.fullwidth=TRUE, fig.width=8, fig.height=12}
+plot_track(locDataset.ce, colour_by = "time_category", facet_by = "my", title = "All_depids_facet_monthYear_col_timeofday", save = F, plot = T, alpha = 0.7, ncol = 2)
+
+```
+
+\newpage
+
+# dataset1hz
+
+
+- dataset1hz dim: `r dim(dataset1hz)`
+- dataset1hz fields: `r names(dataset1hz)`
+
+<!-- ```{r depth, echo = T} -->
+<!-- # diveDataset %<>% filter(Long > -130, Lat < 54) # remove points on the north coast -->
+<!-- dim(dataset1hz) -->
+
+<!-- # dataset1hz %<>% filter(depid %in% unique(locDataset.ce$depid)) -->
+<!-- dim(dataset1hz)  -->
+<!-- names(dataset1hz) -->
+<!-- ``` -->
+
+```{r depth-plot, fig.fullwidth=TRUE, fig.width=8, fig.height=6}
+
+dataset1hz %<>% 
+  # filter(Long > -130, Lat < 54) %>% # remove points on the north coast
+  mutate(year = as.factor(year(dttz)), 
+         month = month(dttz), 
+         month_abb = month.abb[month], 
+         my = paste(month_abb, year), 
+         hour = hour(dttz), 
+         time_category = factor(
+           case_when(
+             between(hour, 0,  6)  ~ "early am",
+             between(hour, 6,  12) ~ "late am",
+             between(hour, 12, 18) ~ "early pm",
+             between(hour, 18, 24) ~ "late pm"
+           ), levels = c("early am",
+                         "late am",
+                         "early pm",
+                         "late pm")),
+         hour = as.factor(hour), 
+         season = factor(dplyr::case_when(
+           month %in% c(1:3) ~ "Winter",
+           month %in% c(4:6) ~ "Spring",
+           month %in% c(7:9) ~ "Summer",
+           month %in% c(10:12)  ~ "Fall"
+         ), levels = c("Winter", "Spring", "Summer", "Fall")))
+
+
+dataset1hz.plot <- dataset1hz %>% 
+  mutate(month = month(dttz)) %>% 
+  arrange(month)
+
+lev <- unique(dataset1hz.plot$depid)
+dataset1hz.plot %<>% mutate(
+  month_abb = factor(month.abb[month], levels= unique(month.abb)),
+  depid = factor(depid, levels = lev))
+
+# Distribution of depths with mean line weighted by individual
+dataset1hz.plot %>% 
+  group_by(depid) %>% 
+  mutate(weight = 1/(n()*length(unique(dataset1hz$depid)))) %>% 
+  ungroup() %>% 
+  ggplot()+
+  geom_density(aes(y=-p,group=depid,color=depid), linewidth = 1.25, alpha = 0.6)+
+  # geom_density(aes(y=-p,weight=weight),linewidth=2)+
+  scale_colour_viridis_d(name="Deployment", option = "turbo", begin = 0.1, end = 0.9)+
+  theme_bw()
+ggsave(file.path(dir, "plots/depth_by_deployment_colour_depid.png"))
+
+
+dataset1hz.plot %>% 
+  group_by(depid) %>% 
+  mutate(weight = 1/(n()*length(unique(dataset1hz$depid)))) %>% 
+  ungroup() %>% 
+  ggplot()+
+  geom_density(aes(y=-p,group=depid,color=month_abb), linewidth = 1.25, alpha = 0.6)+
+  # geom_density(aes(y=-p,weight=weight),linewidth=2)+
+  scale_colour_viridis_d(name="Month", option = "turbo", begin = 0.1, end = 0.9)+
+  theme_bw()
+
+ggsave(file.path(dir, "plots/depth_by_deployment_colour_month.png"))
+
+# dataset1hz.plot %>% 
+#   group_by(depid) %>% 
+#   mutate(weight = 1/(n()*length(unique(dataset1hz$depid)))) %>% 
+#   ungroup() %>% 
+#   ggplot()+
+#   geom_density(aes(y=-p,group=depid,color=time_category), linewidth = 1.25, alpha = 0.6)+
+#   # geom_density(aes(y=-p,weight=weight),linewidth=2)+
+#   scale_colour_viridis_d(name="Time category of day", option = "turbo", begin = 0.1, end = 0.9)+
+#   theme_bw()
+# 
+# ggsave(file.path(dir, "plots/depth_by_deployment_colour_time_category.png"))
+```
+
+\newpage
+
+# diveDataset
+
+- diveDataset dim: `r dim(diveDataset)`
+- diveDataset fields: `r names(diveDataset)`
+
+```{r divedata, echo = F}
+
+diveDataset %<>% 
+  # filter(Long > -130, Lat < 54) %>% # remove points on the north coast
+  mutate(year = as.factor(year(dttzStart)), 
+         month = month(dttzStart), 
+         month_abb = month.abb[month], 
+         my = paste(month_abb, year), 
+         hour = hour(dttzStart), 
+         time_category = factor(
+           case_when(
+             between(hour, 0,  6)  ~ "early am",
+             between(hour, 6,  12) ~ "late am",
+             between(hour, 12, 18) ~ "early pm",
+             between(hour, 18, 24) ~ "late pm"
+           ), levels = c("early am",
+                         "late am",
+                         "early pm",
+                         "late pm")),
+         hour = as.factor(hour), 
+         season = factor(dplyr::case_when(
+           month %in% c(1:3) ~ "Winter",
+           month %in% c(4:6) ~ "Spring",
+           month %in% c(7:9) ~ "Summer",
+           month %in% c(10:12)  ~ "Fall"
+         ), levels = c("Winter", "Spring", "Summer", "Fall")))
+
+diveDataset %>% group_by(season) %>% 
+  summarise(min(maxDepth), mean(maxDepth), max(maxDepth), n()) %>% 
+  flextable::flextable() %>% flextable::autofit()
+
+diveDataset %>% group_by(season) %>% 
+  summarise(min(dive_Duration), mean(dive_Duration), max(dive_Duration), n()) %>% 
+  flextable::flextable() %>% flextable::autofit()
+
+diveDataset %>% group_by(season) %>% 
+  summarise(
+    min(surf_Duration, na.rm = T), mean(surf_Duration, na.rm = T), max(surf_Duration, na.rm = T), n()) %>% 
+  flextable::flextable() %>% flextable::autofit()
+
+diveDataset %>% group_by(season, month_abb) %>% 
+  summarise(min(maxDepth), mean(maxDepth), max(maxDepth), n())  %>%
+  flextable::flextable() %>% flextable::autofit()
+
+diveDataset %>% group_by(season, month_abb) %>% 
+  summarise(min(dive_Duration), mean(dive_Duration), max(dive_Duration), n())  %>% 
+  flextable::flextable() %>% flextable::autofit()
+
+diveDataset %>% group_by(season, month_abb) %>% 
+  summarise(min(surf_Duration, na.rm = T), mean(surf_Duration, na.rm = T), max(surf_Duration, na.rm = T), n())  %>% 
+  flextable::flextable() %>% flextable::autofit()
+
+
+diveDataset %>% group_by(season, month_abb, depid) %>% 
+  summarise(min(maxDepth), mean(maxDepth), max(maxDepth), 
+            # max(maxDepthI), 
+            min(dive_Duration), mean(dive_Duration), max(dive_Duration),
+            min(surf_Duration, na.rm = T), mean(surf_Duration, na.rm = T), max(surf_Duration, na.rm = T),
+            n()) %>%   flextable::flextable() %>% flextable::autofit()
+
+
+```
+
+\newpage
+
+# Summary data
+
+- SummaryDataset dim: `r dim(SummaryDataset)`
+- SummaryDataset fields: `r names(SummaryDataset)`
+
+
+```{r summarydata}
+# dim(SummaryDataset)
+# names(SummaryDataset)
+
+
+# diveDataset %>% group_by(season, month_abb, depid) %>% summarise(max(maxDepth), max(maxDepthI), n()) %>% kableExtra::kable()
+```
+<!-- DiveNum -->
